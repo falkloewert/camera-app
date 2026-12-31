@@ -20,6 +20,8 @@ Kann eine Kamera bei 30× ein entferntes Motiv groß zeigen, in einer Ecke gleic
 
 **Einstieg für die Fortsetzung.** Abschnitt 9 erklärt die Auslösesperre, Abschnitt 11 enthält den nächsten Versuchsplan. Abschnitte 12 bis 14 sichern Testbefehle, Codefassungen und Daten. Die drei Versuchsbranches bleiben von der normalen App getrennt.
 
+**Fortsetzung.** Die gezielten Folgeversuche vom 31. Dezember 2026 stehen in Abschnitt 15.
+
 **Datenbasis.** Eine Gerätekonfiguration, [54 protokollierte Aufnahmevorgänge](zoom-uebersicht-aufnahmen.csv) einschließlich Vorlauf und Ausschlüssen, [acht abgeschlossene Vorschau-Messfenster](zoom-uebersicht-vorschau.csv), ein privates Referenzvideo und die Rückmeldung eines Testers. Die Aufnahmen verteilen sich auf verschiedene Fragen und sind keine 54 unabhängigen Qualitätsvergleiche.
 
 ## 2. Zielbild und Referenzvideo
@@ -371,3 +373,89 @@ Für F wurde der Bildversatz mit `shift` gegen das erste A-Foto bei 360 × 480 P
 Im Messprojekt bestanden 296 JVM-Tests. Lint meldete 0 Fehler und 10 Warnungen. Am letzten Dev-Stand bestanden 1089 JVM-Tests, darunter 398 in der App, und die Rust-Prüfung. Lint meldete 0 Fehler und 13 Warnungen. Der allgemeine Emulator-Rundgang bestand vor den letzten Anpassungen an Hinweisen, Belichtung und Zoomtoleranz. Keine dieser Prüfungen garantiert Fotoqualität. Die CSV-Dateien erlauben, Kennzahlen nachzurechnen. Die privaten Originalbilder stehen für eine unabhängige Neuauswertung nicht zur Verfügung.
 
 **Übergabe.** Zuerst Abschnitt 11 mit identischem Fotoweg und frei bedienbarem Auslöser prüfen. Keine Standbildlösung, kein Verzicht auf Ultra HDR, kein Rückgriff auf den alten Messbranch als Produktcode. Weder die neue Aufteilung noch eine dynamische Stabilisierung oder eine Aufhebung der Sperre sind durch diesen Bericht umgesetzt.
+
+## 15. Gezielte Folgeversuche am 31. Dezember 2026
+
+Fortsetzung von Abschnitt 11 auf demselben Pixel 9 Pro (Android 17 / API 37), ohne neue Alltags-Test-App. Die Geräteläufe gingen über die reservierte `agent-adb`-Sitzung. Isolierte Test-APK (`de.falkloewert.cameraapp.core.camera.zoomprobe380.test`) und getrennt „Zoom Dev“ (`de.falkloewert.cameraapp.v2.debug.zoom`) wurden weiter benutzt. Neue Versuchszweige: [chore/380-zoom-followup](https://github.com/falkloewert/camera-app/tree/chore/380-zoom-followup) (Stand `b817d0650`) und [feat/380-dev-unlocked](https://github.com/falkloewert/camera-app/tree/feat/380-dev-unlocked) (Stand `672be4516`). Kein Produktcode; nichts davon ist in die normale App übernommen.
+
+### Auslösesperre und Tippzählung
+
+In `feat/380-dev-unlocked` nimmt der Auslöser Tipps an, sobald die Kamerasitzung betriebsbereit ist. Fokusstatus, Belichtungsstatus und eine alte Zoombestätigung sperren ihn nicht mehr. Während einer laufenden Aufnahme oder Speicherung bleibt der Knopf anklickbar und zählt den Tipp als `dropped`; nur ein laufender Speichervorgang und echte Kamerafehler verhindern eine Aufnahme.
+
+Am Pixel mit der neuen Test-App bei Wärmestufe 1 (Übersicht deshalb aus), ohne Neustart zwischen den Schritten:
+
+| Messung | Ergebnis |
+|---|---|
+| Tipps gesamt | 9 |
+| Gespeichert | 5 |
+| Als beschäftigt verworfen (`drops`) | 4 (3 während des Speicherns, 1 zwischen Aufnahmeende und Speichermeldung) |
+| Fehler (`errors`) | 0 |
+| Annahme mit `ready=false` | 5 von 5, darunter nach Fokus-Tipp (AF `1` Suche) und unmittelbar nach Zoomwechsel |
+| Startsignal | 128–233 ms |
+| Speichern bis zur Meldecallback | 364–492 ms |
+| Dateien | 5, je 2,25–4,38 MB im Album „Zoom Dev“ |
+
+Ein vorheriger Lauf mit dem älteren Testbuild zeigte dasselbe Annahmeverhalten; dort wurden 4 Tipps während der Speicherung von der deaktivierten Schaltfläche verschluckt und nicht gezählt. Beide Läufe belegen: Die alte Fokus-/Belichtungs-/Zoom-Sperre ist raus, und verpasste Tipps werden jetzt protokolliert. Die Übersicht selbst war im neuen Lauf wegen Wärmestufe 1 aus; ihr Verhalten bei Stufe 0 war bereits in Abschnitt 9/10 beschrieben.
+
+### Fotoqualität A/D/L
+
+Je zehn Fotos in einem Lauf: A über den normalen CameraX-Fotoweg der Test-APK, D und L über dieselben Camera2-Fotoaufträge (`TEMPLATE_STILL_CAPTURE`, 30×, volle Größe, `JPEG_R`, sonst gleiche Kontrolle). D/L wechselten in kurzen Blöcken in der Folge `DLLDLDDLDLLDLDDLDLLD`. Das Gerät stand auf einem wechselnd beschrifteten Bildschirm; der Bildinhalt änderte sich zwischen den Aufnahmen. Deshalb eignet sich dieser Lauf für technische Kennwerte und inhaltsgleiche Paare, aber nicht für einen Schärfevergleich über alle Bilder.
+
+| Messwert, Median | A · CameraX | D · Camera2 ohne Ecke | L · Camera2 mit Ecke (3:1) |
+|---|---:|---:|---:|
+| Aufnahmen | 10 | 10 | 10 |
+| Auflösung | 4080 × 3072 | 4080 × 3072 | 4080 × 3072 |
+| Ultra-HDR-Zusatzebene | 1020 × 768, alle lesbar | 1020 × 768, alle lesbar | 1020 × 768, alle lesbar |
+| Mittlerer Grauwert (0–255) | 204,1 | 204,5 | 204,5 |
+| Dateigröße | 3,93 MB | 3,87 MB | 3,88 MB |
+| Startsignal | 134 ms (124–174) | 124 ms (114–253) | 206 ms (111–255) |
+| Speichern / Daten im Speicher | 434 ms (414–508) | 362 ms (339–485) | 450 ms (324–490) |
+| AF-Meldung | 2 (Vorschau) | 1 bei einem, sonst 2 | 2 bei allen |
+| AE-Meldung | 2 (Vorschau) | 1 bei allen | 1 bei allen |
+| Wärmestufe | 0 | 0 | 0 |
+
+A und D/L benutzen verschiedene Endpunkte: Bei A endet die Zeit mit der Speichermeldung, bei D/L mit den Bilddaten im Speicher. Start- und Speicherzeiten sind daher nicht direkt gegeneinander zu addieren. Auffällig ist nur der spätere Start von L gegenüber D (Median +82 ms), ähnlich dem früheren Unterschied in F. Die AE-Meldung `1` im Camera2-Fotoergebnis sagt hier nicht allein „zu dunkel“; Helligkeit, Belichtungszeit und HDR-Ebene waren vergleichbar. D und L bestätigten 30× und das Teleobjektiv mit 17,906 mm; die physikalisch aktive Kennung war 4.
+
+Für Schärfe wurden nur inhaltsgleiche Paare nach Kantenkorrelation verglichen (Paarnamen = Dateinummern). Bei D/L: `3D/4L` (Korrelation 0,923; Laplacian 5,3 gegen 5,7 → Faktor 1,07; Gradient 1,12 gegen 1,13 → 1,01), `16D/18L` (6,0 gegen 6,7 → 1,10; 1,12 gegen 1,13 → 1,01), `16D/17L` (5,0 gegen 5,9 → 1,17; 1,12 gegen 1,13 → 1,00). Auf passenden Ausschnitten mit A lag der Gradient ebenfalls bei 1,11–1,13; die Laplacian-Werte streuten je nach Ausschnitt. **Ergebnis:** Auflösung, Ultra HDR und Helligkeit blieben erhalten, L zeigt in den geprüften Paaren keinen Schärfenachteil gegenüber D oder A. Wegen nur drei D/L-Paaren, wechselndem Bildinhalt und fehlendem festen Stativmotiv ist das kein Gleichwertigkeitsbeweis.
+
+### Flüssigere Bildraten-Aufteilung
+
+Im selben Messaufbau mit HDR-Fotoausgang (`JPEG_R`), Vorschau 1600 × 1200 und Ecke 640 × 480. Ohne manuelle Belichtung wählte die Automatik bei dunklem Motiv 66 ms und begrenzte die Rate auf etwa 15 Bilder/s. Für die Aufteilungsmessung deshalb feste Belichtung 8 ms, ISO 397, damit die Sensorrate nicht von der Belichtungszeit begrenzt wird. Messfenster je 4,001–4,002 s, keine Aufnahmefehler, Wärmestufe 0.
+
+| Folge | Groß / Ecke (Aktualisierungen/s) | Längste Lücke ms (groß / klein) | 95. Perzentil ms (groß / klein) |
+|---|---:|---:|---:|
+| 3 groß, 1 klein | 22,25 / 7,50 | 115 / 218 | 68 / 152 |
+| 2 groß, 1 klein | 20,00 / 10,00 | 82 / 118 | 67 / 117 |
+| 1 groß, 1 klein | 15,00 / 15,00 | 84 / 68 | 68 / 67 |
+| Beide Ausgänge je Bild (gleicher Ausschnitt) | 30,00 / 30,00 | 35 / 35 | 34 / 34 |
+
+Die Aufteilungen treffen die rechnerischen Anteile bei 30 Bildern/s insgesamt. Die Ecke wird von 7,5 auf 10 bzw. 15 Bilder/s flüssiger, der große Sucher fällt dafür auf 20 bzw. 15 Bilder/s. Die Längste Lücke der Ecke sinkt von 218 über 118 auf 68 ms. „Beide Ausgänge je Bild“ liefert zwar 60 Bildflächen-Aktualisierungen/s, aber denselben Ausschnitt und ist keine Übersicht mit zwei Bildwinkeln.
+
+Mit `CONTROL_AE_TARGET_FPS_RANGE = 60–60` blieben `3:1` bei 22,50/7,50 und die gleichzeitige Ausgabe bei 30/30 Aktualisierungen/s; keine Fehler, aber auch keine Erhöhung. **>30 fps mit HDR-Ausgang ist in dieser Sitzungskonfiguration nicht erreichbar**; die Sitzung bleibt bei 30 Gesamtupdates/s. Andere Auflösungen oder ein Betrieb ohne HDR wurden nicht geprüft, kommen für die geforderte Ultra-HDR-Fotofunktion aber nur als eigene Variante infrage.
+
+### Dynamischer Rahmen
+
+Bei ruhender Kamera wurden sechs Paare aus 30×-Sucher und 12×-Ecke mit Zeitstempeln aufgenommen und die mittleren 40 % je Achse der Ecke mit dem Sucher verglichen. Nach dem Einregeln von Belichtung und Fokus (Paar 5) lag die Kantenkorrelation nach Verschiebungsausgleich bei 0,80; mit dem ganzen Eckenbild bei etwa 0. Die früheren Paare 3 und 4 lagen wegen der noch laufenden Einregelung bei 0,44 und 0,62. Die geometrische Erwartung „30×-Ausschnitt entspricht ungefähr den mittleren 40 % der 12×-Ansicht“ wird damit im Ruhezustand erneut gestützt. **Ein dynamischer Rahmen wurde nicht geprüft:** Ein gleichmäßiger Schwenk war in diesem Lauf nicht fernsteuerbar, und eine künstliche Bewegung ohne nachgewiesenen Versatz wurde bewusst nicht simuliert. Schwenk mit Zeitstempeln, Gegenprobe mit festem Hintergrund und bewegtem Vordergrund sowie der Rahmenversatz zur tatsächlichen Ansicht bleiben offen und brauchen einen manuellen oder motorisierten Schwenk.
+
+### Wärme (#382) und begonnenes Foto
+
+Je ein 60-Sekunden-Lauf mit normaler Bildschirmhelligkeit (automatische Helligkeit wiederhergestellt), gleicher Umgebung, ohne Ladekabel, Wärmestufe 0 zu Beginn und am Ende. A war der CameraX-Fotoweg mit Vorschau bei 30×, D der Camera2-Hauptausgang ohne Ecke, L der Camera2-Weg mit 3:1-Aufteilung. Die Läufe waren nacheinander, der Akkustand war daher nicht exakt gleich (34→33, 33, 32 %).
+
+| Messwert | A · CameraX | D · Camera2 | L · Camera2 3:1 |
+|---|---:|---:|---:|
+| Akkutemperatur Beginn → Ende | 37,1 → 37,0 °C | 37,2 → 36,8 °C | 37,0 → 36,8 °C |
+| Thermal-Headroom Beginn → Ende | 0,709 → 0,738 | 0,712 → 0,730 | 0,709 → 0,729 |
+| Thermal-Headroom Maximum | 0,741 | 0,730 | 0,731 |
+| Wärmestufe an allen Messpunkten | 0 | 0 | 0 |
+| Vorschau-Aktualisierungen/s | 16,3 | 16,3 (nur groß) | 12,6 groß + 4,2 Ecke = 16,8 |
+| Akkustrom (Stichproben) | nicht erhoben | im Mittel −1,00 A | im Mittel −1,00 A |
+
+Die Vorschau lief in diesen Läufen belichtungsbedingt mit etwa 15–17 Aktualisierungen/s, nicht mit 30. D und L erzeugten in 60 s praktisch die gleiche Gesamtzahl an Bildflächen-Aktualisierungen und ähnlichen Strom; ein klarer Mehrverbrauch der Ecke war nicht messbar. Die Headroom-Zunahme war bei A etwas höher als bei D und L; das ist bei kurzen Läufen, wechselndem Motiv und nicht exakt gleichem Akkustand aber keine belastbare Zuordnung. Wärmestufe 1 wurde in keinem der drei Läufe erreicht, die automatische Abschaltung der Zusatzlast wurde also nicht ausgelöst. Frühere Beobachtungen zu Stufe 1 und zum Start bei Wärme gelten weiter.
+
+**Begonnenes Foto beim Stoppen der Zusatzlast.** Lauf L, Foto nach 3 s; unmittelbar in `onCaptureStarted` wurde die wiederkehrende Anfrage auf den Hauptausgang allein umgestellt, also die Eckenanfragen gestoppt. Das Foto kam vollständig an: 4080 × 3072 Pixel, lesbare HDR-Zusatzebene 1020 × 768, 3,45 MB, mittlerer Grauwert 54,7. Der Test meldete `saved=yes`, `overviewStopped=true`, keine Fehler. Der Mechanismus schützt ein laufendes Foto also auch bei diesem simulierten Wärmestopp; ein echter Stufenwechsel mitten in der Aufnahme am Pixel wurde in diesem Lauf nicht beobachtet.
+
+### Spuren und offene Punkte
+
+Die isolierten Tests stehen in `core-camera/src/androidTest/.../ZoomFollowupTest.kt` (`quality`, `splits`, `align`, `heat`) und `ZoomProbeTest#heatPreview`; die lokale Auswertung in `scripts/zoom-followup.py`. Builds auf dem PC: `core-camera` 296 JVM-Tests bestanden, Lint 0 Fehler / 10 Warnungen; `feat/380-dev-unlocked` `:app-v2:testDebugUnitTest` 398 Tests bestanden, Lint 0 Fehler / 15 Warnungen. Alle Test-APKs und Test-Caches am Pixel wurden nach der Auswertung entfernt, die Bildschirmhelligkeit wieder auf die normalen Einstellungen zurückgesetzt.
+
+**Offen:** ein sauberer A/D/L-Schärfevergleich auf festem Stativmotiv mit konstantem Licht; Bedingungen mit hellem Hintergrund, nah/fern, bewegtem Motiv und Freihandschwenk; die Frage, ob sich die 30-Bilder/s-Grenze der HDR-Sitzung durch eine andere Ausgangskonfiguration anheben lässt; der dynamische Rahmen mit echtem Schwenk samt Gegenprobe; längere Wärmeläufe bis zur Stufe 1 mit echtem Stopp während einer Aufnahme und eine Einordnung im Rahmen der allgemeinen Hitzeschutz-Tabelle (#382). Für die normale App ist weiterhin nichts freigegeben.
