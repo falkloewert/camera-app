@@ -45,7 +45,7 @@
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt, Regler am Sucher-Rand** (PM-19, Lage seit #112) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
 | 11 | **Eigene Galerie** (nur Aufnahmen dieser Kamera: Betrachter, Übersicht, Teilen, Videos im eigenen Editor bearbeiten, Fotos in anderer App) | **Gebaut:** Betrachter, Übersicht, Löschen mit Rückgängig, Auswahl und Papierkorb (am Pixel abgenommen). Keine Karte „Frühere Aufnahmen“ (Falk 2026-12-25): nach einer Neuinstallation reicht der Fotozugriff in den Android-Einstellungen | `:feature-gallery`, `:core-media` | §4.6, Issue #117 |
-| 12 | **3D scan** (Räume und Gebäude als begehbare 3D-Ansicht) | **Gebaut (#445)**, Abnahme am Pixel offen. Das Handy nimmt auf und zeigt, entwickelt wird am eigenen Computer. Später soll ein Objekt-Scan (um einen Gegenstand herumgehen) unter denselben Modus, wie 360° unter Panorama | `:feature-scan`, `rust/room-*` | Issue #200, #445 |
+| 12 | **3D scan** (Räume und Gebäude als begehbare 3D-Ansicht) | **Gebaut (#445)**, Abnahme am Pixel offen. Das Handy nimmt auf und zeigt, entwickelt wird am eigenen Computer. Später soll ein Objekt-Scan (um einen Gegenstand herumgehen) unter denselben Modus, wie 360° unter Panorama | `:feature-scan`, `rust/scan-*` | Issue #200, #445 |
 
 ---
 

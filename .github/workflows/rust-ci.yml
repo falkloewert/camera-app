@@ -61,13 +61,13 @@ jobs:
       - name: Run unit & integration tests
         run: cargo test -- --nocapture
 
-  room-sfm-check:
-    name: Room SfM fmt, clippy & test
+  scan-sfm-check:
+    name: Scan SfM fmt, clippy & test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: rust/room-sfm
+        working-directory: rust/scan-sfm
 
     steps:
       - name: Checkout repository
@@ -84,10 +84,10 @@ jobs:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
-            rust/room-sfm/target/
-          key: ${{ runner.os }}-cargo-sfm-${{ hashFiles('rust/room-sfm/Cargo.toml', 'rust/room-sfm/Cargo.lock') }}
+            rust/scan-sfm/target/
+          key: ${{ runner.os }}-cargo-scan-sfm-${{ hashFiles('rust/scan-sfm/Cargo.toml', 'rust/scan-sfm/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-sfm-
+            ${{ runner.os }}-cargo-scan-sfm-
 
       - name: Check formatting (cargo fmt)
         run: cargo fmt --check
@@ -98,13 +98,13 @@ jobs:
       - name: Run unit tests
         run: cargo test -- --nocapture
 
-  room-companion-check:
-    name: Room Companion fmt, clippy & test
+  scan-companion-check:
+    name: Scan Companion fmt, clippy & test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: rust/room-companion
+        working-directory: rust/scan-companion
 
     steps:
       - name: Checkout repository
@@ -121,10 +121,10 @@ jobs:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
-            rust/room-companion/target/
-          key: ${{ runner.os }}-cargo-companion-${{ hashFiles('rust/room-companion/Cargo.toml', 'rust/room-companion/Cargo.lock') }}
+            rust/scan-companion/target/
+          key: ${{ runner.os }}-cargo-scan-companion-${{ hashFiles('rust/scan-companion/Cargo.toml', 'rust/scan-companion/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-companion-
+            ${{ runner.os }}-cargo-scan-companion-
 
       - name: Check formatting (cargo fmt)
         run: cargo fmt --check
