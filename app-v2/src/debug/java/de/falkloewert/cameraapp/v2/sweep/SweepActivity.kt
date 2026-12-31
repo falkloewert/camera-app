@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.v2.sweep
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -20,6 +19,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import java.io.File
 
 /**
@@ -30,7 +31,7 @@ import java.io.File
  * Without a camera: `--es replay <folder>` joins the upright pictures in `files/<folder>` the same way.
  */
 @SuppressLint("SetTextI18n")
-class SweepActivity : Activity(), SurfaceHolder.Callback {
+class SweepActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var setup: SweepSetup
     private lateinit var status: TextView
     private lateinit var button: Button
@@ -99,6 +100,13 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
             addView(button, cell(button))
         }
         gallery = SweepGallery(this, filesDir)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (gallery.back()) return
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        })
         val small = (150 * dp).toInt()
         val below = (176 * dp).toInt()
         roomForCamera = below + small * 4 / 3 + (8 * dp).toInt()
@@ -113,12 +121,6 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
             addView(gallery.root, FrameLayout.LayoutParams(-1, -1))
         })
         intent.getStringExtra("replay")?.let(::replay)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (::gallery.isInitialized && gallery.back()) return
-        super.onBackPressed()
     }
 
     override fun onDestroy() {
