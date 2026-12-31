@@ -28,6 +28,8 @@ internal class Tiles(private val resolver: ContentResolver) {
 
     fun cached(uri: String): Bitmap? = cache[uri]
 
+    fun invalidate(uri: String) { cache.remove(uri) }
+
     /** Null if the medium cannot be read. A tile scrolled away stops loading. */
     suspend fun load(uri: Uri): Bitmap? = cached(uri.toString()) ?: withContext(loading) {
         suspendCancellableCoroutine { continuation ->

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.MediaStore.Images.Media
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
@@ -56,6 +57,30 @@ suspend fun publishImage(
         return uri
     } finally {
         if (!committed) runCatching { resolver.delete(uri, null, null) }
+    }
+}
+
+
+/** Replaces the bytes of an existing album entry (already visible) in place, e.g. upgrading a preview to full resolution. */
+suspend fun replaceImage(context: Context, uri: Uri, source: File) {
+    val resolver = context.contentResolver
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open image")
+    stream.use { out ->
+        source.inputStream().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val length = input.read(buffer)
+                if (length < 0) break
+                out.write(buffer, 0, length)
+            }
+        }
+    }
+    runCatching {
+        resolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.SIZE, source.length())
+            put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000)
+        }, null, null)
     }
 }
 

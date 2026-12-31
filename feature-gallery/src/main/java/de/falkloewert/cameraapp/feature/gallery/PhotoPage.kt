@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.feature.gallery
 
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,6 +10,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -22,10 +24,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -41,7 +46,9 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -57,8 +64,11 @@ internal fun PhotoPage(
     onTap: () -> Unit,
     onZoomed: (Boolean) -> Unit,
     onHdr: (Boolean) -> Unit,
+    smoothLevel: Int = 0,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val enhancing = capture.uri in LocalEnhancing.current
     val zoom = remember(capture.uri) { ZoomState() }
     val scope = rememberCoroutineScope()
     val tap by rememberUpdatedState(onTap)
@@ -66,7 +76,7 @@ internal fun PhotoPage(
         val view = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         // The long side serves both orientations, turning the phone decodes nothing again.
         val longSide = max(constraints.maxWidth, constraints.maxHeight)
-        val loading by produceState<Result<LoadedPhoto>?>(null, capture.uri, longSide) {
+        val loading by produceState<Result<LoadedPhoto>?>(null, capture.uri, longSide, enhancing) {
             value = try {
                 Result.success(loadPhoto(resolver, capture.uri.toUri(), longSide))
             } catch (e: CancellationException) {
@@ -100,8 +110,16 @@ internal fun PhotoPage(
         val reader = remember(capture.uri) { DetailReader(resolver, capture.uri.toUri()) }
         DisposableEffect(reader) { onDispose(reader::close) }
         var detail by remember(photo) { mutableStateOf<Detail?>(null) }
-        LaunchedEffect(reader, photo) {
+        val angle = remember(capture.uri) { sweepAngle(context, capture.name) }
+        val smoothed by produceState<Bitmap?>(null, photo, smoothLevel, capture.uri) {
+            value = if (smoothLevel <= 0) null else withContext(Dispatchers.Default) { smoothSweep(photo.bitmap, smoothLevel, angle) }
+        }
+        LaunchedEffect(reader, photo, smoothLevel) {
             snapshotFlow { zoom.area to zoom.zoom }.collectLatest { (area, now) ->
+                if (smoothLevel > 0) {
+                    detail = null
+                    return@collectLatest
+                }
                 val shown = area?.place(now)
                 if (shown == null || !zoom.zoomed || shown.width <= photo.bitmap.width || photo.size.width <= photo.bitmap.width) {
                     detail = null
@@ -114,7 +132,8 @@ internal fun PhotoPage(
             }
         }
 
-        val whole = remember(photo) { photo.bitmap.asImageBitmap() }
+        val shownBitmap = if (smoothLevel > 0 && smoothed != null) smoothed!! else photo.bitmap
+        val whole = remember(shownBitmap) { shownBitmap.asImageBitmap() }
         val part = detail
         val sharp = remember(part) { part?.bitmap?.asImageBitmap() }
         Canvas(
@@ -129,6 +148,11 @@ internal fun PhotoPage(
                 val pixel = place.width / photo.size.width
                 val at = Offset(place.left + part.region.left * pixel, place.top + part.region.top * pixel)
                 draw(sharp, Rect(at, Size(part.region.width * pixel, part.region.height * pixel)))
+            }
+        }
+        if (enhancing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
         }
     }

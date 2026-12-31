@@ -50,18 +50,12 @@ internal class SweepCaptureView(
                 }
             },
             onDone = { text, dir, result ->
+                if (dir != null && result != null) SweepQueue.resume(context.applicationContext)
                 post {
-                    if (dir == null || result == null) {
-                        picture.painter = null
-                        picture.result = null
-                        picture.visibility = GONE
-                        set(SweepCaptureState.READY, if (text == "No movement") context.getString(de.falkloewert.cameraapp.v2.R.string.sweep_no_movement) else null)
-                    } else {
-                        picture.painter = null
-                        picture.result = result
-                        picture.visibility = VISIBLE
-                        set(SweepCaptureState.RESULT)
-                    }
+                    picture.painter = null
+                    picture.result = null
+                    picture.visibility = GONE
+                    set(SweepCaptureState.READY, if (dir == null || result == null) context.getString(de.falkloewert.cameraapp.v2.R.string.sweep_no_movement) else null)
                 }
             },
         )
@@ -76,12 +70,6 @@ internal class SweepCaptureView(
     }
 
     fun start() {
-        if (state == SweepCaptureState.RESULT) {
-            picture.result = null
-            picture.painter = null
-            picture.visibility = GONE
-            set(SweepCaptureState.READY)
-        }
         if (state == SweepCaptureState.READY) {
             recorder?.start()
             set(SweepCaptureState.RECORDING)
@@ -91,6 +79,9 @@ internal class SweepCaptureView(
     fun stop() {
         if (state != SweepCaptureState.RECORDING) return
         recorder?.stop()
+        picture.painter = null
+        picture.result = null
+        picture.visibility = GONE
         set(SweepCaptureState.FINISHING)
     }
 
@@ -114,4 +105,4 @@ internal class SweepCaptureView(
     }
 }
 
-internal enum class SweepCaptureState { OPENING, READY, RECORDING, FINISHING, RESULT, CLOSED }
+internal enum class SweepCaptureState { OPENING, READY, RECORDING, FINISHING, CLOSED }

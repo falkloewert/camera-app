@@ -350,6 +350,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                             },
                         )
                     },
+                    enhancing = sweepWork.pending,
                     onClose = viewModel::closeGallery,
                     onSphere = viewModel::showSphere,
                     onTrash = viewModel::setTrashed,

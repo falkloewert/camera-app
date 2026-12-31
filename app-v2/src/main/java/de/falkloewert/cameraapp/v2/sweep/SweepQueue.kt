@@ -3,12 +3,17 @@ package de.falkloewert.cameraapp.v2.sweep
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Process
+import android.provider.MediaStore
 import de.falkloewert.cameraapp.feature.panorama.publishImage
+import de.falkloewert.cameraapp.feature.panorama.replaceImage
 import de.falkloewert.cameraapp.v2.cameraMedia
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executors
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -24,10 +29,13 @@ import org.json.JSONObject
 /** A sweep that reached the gallery, [taken] in epoch milliseconds. */
 data class FinishedSweep(val uri: String, val taken: Long)
 
-/** [progress] of the full picture being built, null while idle. [error] says the last one failed; its raw photos stay. */
-data class SweepWork(val progress: Float? = null, val label: String? = null, val finished: FinishedSweep? = null, val error: Boolean = false)
+/** [pending]: gallery entries showing their fast preview while the full picture is built. */
+data class SweepWork(val finished: FinishedSweep? = null, val pending: Set<String> = emptySet())
 
-/** Builds finished sweeps from their saved 8 MP photos and saves them to the album, also after the screen was left. */
+/**
+ * Saves a finished sweep in the gallery at once (the live preview) and upgrades the same entry to the full picture from
+ * the kept 8 MP photos in the background, also after the screen was left.
+ */
 object SweepQueue {
     private val worker = Executors.newSingleThreadExecutor { work ->
         Thread({
@@ -48,6 +56,35 @@ object SweepQueue {
         scope.launch { turn.withLock { drain(app) } }
     }
 
+    private fun displayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()
+
+    private fun sweepAngle(dir: File): Float {
+        val pts = File(dir, "way.csv").takeIf { it.isFile }?.readLines().orEmpty().drop(1).mapNotNull { line ->
+            val p = line.split(',')
+            if (p.size < 3) return@mapNotNull null
+            val x = p[1].trim().toFloatOrNull() ?: return@mapNotNull null
+            val y = p[2].trim().toFloatOrNull() ?: return@mapNotNull null
+            x to y
+        }
+        if (pts.size < 2) return 0f
+        val dx = pts.last().first - pts.first().first
+        val dy = pts.last().second - pts.first().second
+        if (hypot(dx, dy) < 1e-4f) return 0f
+        return Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    }
+
+    private fun writeSidecar(context: Context, displayName: String?, angle: Float) {
+        if (displayName == null) return
+        runCatching {
+            val meta = File(context.filesDir, "sweep-meta").also { it.mkdirs() }
+            File(meta, displayName).writeText(angle.toString())
+        }
+    }
+
     private suspend fun drain(context: Context) {
         val dirs = root(context).listFiles().orEmpty()
             .filter { File(it, "job.json").isFile }
@@ -57,32 +94,59 @@ object SweepQueue {
             val taken = job.optLong("taken", System.currentTimeMillis())
             val attempts = job.optInt("attempts", 0) + 1
             job.put("attempts", attempts)
-            File(dir, "job.json").writeText(job.toString())
-            _work.update { it.copy(progress = 0f, label = dir.name, error = false) }
-            try {
-                val full = SweepFull.rebuild(dir) { done, total ->
-                    _work.update { it.copy(progress = done.toFloat() / total.coerceAtLeast(1), label = dir.name) }
+            var uri: String? = job.optString("uri").takeIf { it.isNotEmpty() }
+            if (uri != null && displayName(context, Uri.parse(uri)) == null) uri = null
+            if (uri == null) {
+                val preview = File(dir, "result.jpg")
+                if (!preview.isFile) {
+                    _work.update { it.copy(finished = FinishedSweep("", taken)) }
+                    if (attempts >= 2) File(dir, "job.json").delete()
+                    continue
                 }
+                try {
+                    val published = publishImage(context, context.cameraMedia, Instant.ofEpochMilli(taken), "SWEEP", preview)
+                    uri = published.toString()
+                    job.put("uri", uri)
+                    writeSidecar(context, displayName(context, published), sweepAngle(dir))
+                    _work.update { it.copy(pending = it.pending + uri, finished = FinishedSweep(uri, taken)) }
+                } catch (e: Exception) {
+                    android.util.Log.w("Sweep", "Sweep preview save failed", e)
+                    if (attempts >= 2) File(dir, "job.json").delete()
+                    continue
+                }
+            }
+            File(dir, "job.json").writeText(job.toString())
+            val active = uri!!
+            if (job.optBoolean("previewOnly", false)) {
+                _work.update { it.copy(pending = it.pending - active) }
+                File(dir, "job.json").delete()
+                File(dir, "done").writeText(taken.toString())
+                clean(context, dir)
+                continue
+            }
+            _work.update { it.copy(pending = it.pending + active) }
+            try {
+                val full = SweepFull.rebuild(dir)
                 val output = File(dir, "full.jpg")
                 output.outputStream().use { out -> full.compress(Bitmap.CompressFormat.JPEG, 95, out) }
                 full.recycle()
-                val uri = publishImage(context, context.cameraMedia, Instant.ofEpochMilli(taken), "SWEEP", output)
+                replaceImage(context, Uri.parse(active), output)
                 output.delete()
+                _work.update { it.copy(pending = it.pending - active) }
                 File(dir, "job.json").delete()
                 File(dir, "done").writeText(taken.toString())
-                _work.update { it.copy(progress = null, label = null, finished = FinishedSweep(uri.toString(), taken)) }
+                _work.update { it.copy(finished = FinishedSweep(active, taken)) }
                 clean(context, dir)
             } catch (e: Exception) {
-                android.util.Log.w("Sweep", "Sweep save failed", e)
-                _work.update { it.copy(progress = null, label = null, error = true) }
+                android.util.Log.w("Sweep", "Sweep full rebuild failed", e)
+                _work.update { it.copy(pending = it.pending - active) }
                 if (attempts >= 2) File(dir, "job.json").delete()
             } catch (e: OutOfMemoryError) {
-                android.util.Log.w("Sweep", "Sweep save ran out of memory", e)
-                _work.update { it.copy(progress = null, label = null, error = true) }
+                android.util.Log.w("Sweep", "Sweep full rebuild ran out of memory", e)
+                _work.update { it.copy(pending = it.pending - active) }
                 if (attempts >= 2) File(dir, "job.json").delete()
             }
         }
-        _work.update { it.copy(progress = null, label = null) }
     }
 
     /** Raw photos stay for the last few debug captures; release builds free the space at once. */

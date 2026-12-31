@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +123,7 @@ internal fun Viewer(
     var controls by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var hdr by remember { mutableStateOf(false) }
+    var smoothLevel by remember(capture.uri) { mutableIntStateOf(0) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
     LaunchedEffect(settled?.uri, settled?.durationMs) {
@@ -202,7 +204,7 @@ internal fun Viewer(
                 },
             ) {
                 if (shown.photo) {
-                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { if (!adjusting) controls = !controls }, { zoomed = it }, { hdr = it })
+                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { if (!adjusting) controls = !controls }, { zoomed = it }, { hdr = it }, smoothLevel = if (shown.uri == capture.uri) smoothLevel else 0)
                 } else {
                     VideoPage(shown, tiles, video) { if (!adjusting) controls = !controls }
                 }
@@ -263,6 +265,29 @@ internal fun Viewer(
                         }
                     }
                     VideoControls(capture, video, range, holdingStep, onHold = { holdingStep = it }, onTouch = { touches++ })
+                }
+                if (capture.photo && "SWEEP_" in capture.name && trash == null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        TextButton(
+                            onClick = { smoothLevel = (smoothLevel + 1) % 4; touches++ },
+                            modifier = Modifier.testTag("SMOOTH_LEVEL"),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.gallery_smooth_level,
+                                    stringResource(
+                                        when (smoothLevel) {
+                                            0 -> R.string.gallery_smooth_off
+                                            1 -> R.string.gallery_smooth_low
+                                            2 -> R.string.gallery_smooth_medium
+                                            else -> R.string.gallery_smooth_high
+                                        },
+                                    ),
+                                ),
+                                color = CameraChromeColors.primaryGlyph,
+                            )
+                        }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (trash != null) {

@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
@@ -41,7 +40,6 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.v2.R
-import kotlin.math.roundToInt
 
 /** Free sweep inside „Pano/360°“ (#268): grows a slit picture from the camera frames and saves the rebuilt full image. */
 @Composable
@@ -55,7 +53,6 @@ internal fun SweepScreen(
     chrome: @Composable BoxScope.(busy: Boolean, lens: CameraCapability) -> Unit,
 ) {
     val context = LocalContext.current
-    val work by SweepQueue.work.collectAsStateWithLifecycle()
     var capture by remember { mutableStateOf<SweepCaptureView?>(null) }
     var state by remember { mutableStateOf(SweepCaptureState.OPENING) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -63,17 +60,14 @@ internal fun SweepScreen(
     val recording = state == SweepCaptureState.RECORDING
     BackHandler { if (recording) capture?.cancel() else onClose() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (recording) capture?.rescue() }
-    LaunchedEffect(work.error) { if (work.error) note = null }
 
-    val hint = when {
+    val hint: String? = when {
         state == SweepCaptureState.RECORDING -> stringResource(R.string.sweep_move)
-        state == SweepCaptureState.FINISHING -> stringResource(R.string.sweep_saving)
-        work.progress != null -> "${stringResource(R.string.sweep_building)} ${(work.progress!! * 100).roundToInt()}%"
-        work.error -> stringResource(R.string.sweep_failed)
-        note != null -> note!!
-        state == SweepCaptureState.RESULT -> stringResource(R.string.sweep_saved)
+        state == SweepCaptureState.FINISHING -> null
+        note != null -> note
         state == SweepCaptureState.CLOSED -> stringResource(R.string.camera_failed)
-        else -> stringResource(R.string.sweep_ready)
+        state == SweepCaptureState.READY -> stringResource(R.string.sweep_ready)
+        else -> null
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         viewfinder {
@@ -81,13 +75,12 @@ internal fun SweepScreen(
                 factory = { ctx ->
                     SweepCaptureView(ctx, setup) { newState, message ->
                         state = newState
-                        if (message != null) note = message
-                        if (newState == SweepCaptureState.RESULT) SweepQueue.resume(context)
+                        note = message
                     }.also { capture = it }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            Column(
+            if (hint != null) Column(
                 Modifier.padding(horizontal = 64.dp, vertical = 18.dp)
                     .background(CameraChromeColors.overlayContainer, MaterialTheme.shapes.large)
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
@@ -109,9 +102,14 @@ internal fun SweepScreen(
             }
             ShutterButton(
                 state = if (recording) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
-                enabled = state == SweepCaptureState.READY || state == SweepCaptureState.RECORDING || state == SweepCaptureState.RESULT,
+                enabled = state == SweepCaptureState.READY || state == SweepCaptureState.RECORDING,
                 contentDescription = stringResource(if (recording) R.string.sweep_stop else R.string.sweep_start),
-                onClick = { if (recording) capture?.stop() else capture?.start() },
+                onClick = {
+                    if (recording) capture?.stop() else {
+                        note = null
+                        capture?.start()
+                    }
+                },
             )
             Box(Modifier.size(56.dp))
         }
