@@ -4,6 +4,8 @@
 
 Die Funktion heißt **3D-Scan** und funktioniert für Häuser, Bäume und andere Motive. Alte technische Namen (Binary `room-companion`, Pfade `/rooms/…`, Dateien `room.ply`/`room.json`, Rust-Crates `room-*`) bleiben aus Kompatibilitätsgründen.
 
+Der aktuelle Modus ist der **Szenen-Scan** („Scene“): Erfasst wird alles Sichtbare – Innenraum, Außenbereich, Baum. Ein **Objekt-Scan** („Object“) für ein einzelnes, umrundetes Objekt ist als eigener Modus geplant; bis dahin bleibt der sichtbare Name „3D scan“.
+
 ## Bauen (Linux / macOS / Windows)
 
 Voraussetzung: Rust-Toolchain (für `room-develop-worker` nutzt `rust/room-develop/rust-toolchain.toml` Rust 1.100.0; für `room-companion` genügt Rust ≥ 1.88) und eine Vulkan-/Metal-/DX12-fähige GPU. *(Hinweis: Bisher echt gemessen nur auf Linux mit AMD Vulkan-GPU; Windows und macOS sind noch nicht am Gerät geprüft.)*
