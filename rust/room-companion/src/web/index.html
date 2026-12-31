@@ -98,6 +98,7 @@ dialog section{display:grid;gap:8px}
     <div class="track"><i id="now-bar"></i></div>
     <ol id="now-steps"></ol>
     <p class="soft num" id="now-load"></p>
+    <div id="queue"></div>
   </section>
   <section style="display:grid;gap:16px">
     <div class="bar"><h2>Scans</h2><p class="soft num" id="storage"></p></div>
@@ -156,14 +157,19 @@ function drawPhones(devices){
 }
 const removePhone=d=>attempt(async()=>{await call('DELETE','/api/devices/'+d.id);await refresh();toast(d.name+' removed. Pair it again to develop here.')},'Could not remove the phone.');
 
-function drawNow(job,upload){
+function drawNow(job,upload,queue){
+  const rows=queue.map(({status:s})=>[s.stamp,s.preset,s.state,s.eta_seconds==null?'':s.eta_seconds<10?' · Finishing…':s.eta_seconds<60?' · About '+s.eta_seconds+' s left':' · About '+span(s.eta_seconds)+' left']);
+  if(changed('queue',[rows,!!upload]))$('queue').replaceChildren(...rows.map(([stamp,preset,state,eta])=>
+    el('div',{className:'bar'},el('span',{textContent:(state==='queued'?'Waiting':'Developing')+' · '+taken(stamp)+' · '+QUALITY[preset]+eta}),
+      el('button',{className:'quiet',textContent:'Cancel',onclick:()=>attempt(async()=>{await call('POST','/api/jobs/'+stamp+'/cancel');await refresh()},'Could not cancel.')}))),
+    job&&upload?el('p',{className:'soft',textContent:'Receiving photos · '+upload.device_name}):'');
   $('now').hidden=!job&&!upload;
   if($('now').hidden)return;
   let title,done,step,facts;
   if(job){
     // Same numbers as on the phone, see DevelopRun.percent.
     const s=job.status,l=job.latest;
-    title='Developing';step=s.stage;done=[6,9,10+82*s.step/s.total_steps,94][s.stage-1];
+    title='Developing';step=s.stage;done=[6,9,10+82*s.step/(s.total_steps||1),94][s.stage-1];
     facts=[l?.gpu!=null&&'Graphics card '+l.gpu+' %',l?.temp!=null&&l.temp+' °C',l?.cpu!=null&&'Processor '+l.cpu+' %'];
   }else{
     title='Receiving photos';step=0;done=100*upload.received_bytes/upload.total_bytes;
@@ -205,7 +211,7 @@ function drawRooms(rooms,free){
     return el('article',{className:'room'},tile,el('div',{className:'about'},
       el('div',{},el('strong',{textContent:name}),
         r.name?el('p',{className:'soft num',textContent:date}):null,
-        el('p',{className:'soft num',textContent:[count(r.photos,'photo'),size(total(r))].join(' · ')}),
+        el('p',{className:'soft num',textContent:[count(r.photos,'photo'),size(total(r)),...r.variants.map(v=>QUALITY[v.preset])].join(' · ')}),
         el('p',{className:'soft num'+(failed?' bad':''),textContent:failed?'Could not develop':r.last_run?'Developed in '+span(took(r.last_run)):''})),
       el('button',{className:'icon',ariaLabel:'Details, '+name,title:'Details',onclick:()=>details(r.stamp)},icon(INFO))));
   }));
@@ -243,8 +249,24 @@ const details=stamp=>attempt(async()=>{
   const room=await call('GET','/api/rooms/'+stamp),run=room.runs.at(-1),longest=Math.max(...run.stage_secs,.1);
   const tile=(label,text)=>el('div',{},el('dt',{className:'soft',textContent:label}),el('dd',{className:'num',textContent:text}));
   const close=()=>$('details').close();
+  const estimates=await call('GET',`/api/rooms/${stamp}/estimates`);
+  const active=state.queue.some(j=>j.status.stamp===stamp);
+  const variants=el('section',{},el('h3',{textContent:'Quality'}),
+    ...Object.entries(QUALITY).map(([preset,label])=>{
+      const v=room.variants.find(v=>v.preset===preset),seconds=estimates[preset];
+      const detail=v?size(v.room_bytes+v.mesh_bytes):seconds?'About '+span(seconds):({FULL:'Fast',MEDIUM:'Balanced',MAXIMUM:'Slow, best detail'})[preset];
+      const button=el('button',{className:v?'danger':'quiet',disabled:active,textContent:v?'Delete':'Develop',ariaLabel:(v?'Delete ':'Develop ')+label});
+      button.onclick=()=>attempt(async()=>{
+        if(v&&!confirm('Delete '+label+' from this computer? The photos and other qualities will stay.'))return;
+        button.disabled=true;
+        try{await call(v?'DELETE':'POST',`/api/rooms/${stamp}/variants/${preset}`);close();await refresh()}
+        finally{button.disabled=false}
+      },'Could not update '+label+'.');
+      return el('div',{className:'bar'},el('span',{textContent:label+' · '+detail}),button);
+    }));
+  if(active)variants.append(el('p',{className:'soft',textContent:'See progress or cancel in the queue.'}));
   const buttons=el('div',{className:'bar'},
-    el('button',{className:'danger',textContent:'Delete',onclick:()=>ask()}),
+    el('button',{className:'danger',textContent:'Delete scan',onclick:()=>ask()}),
     el('div',{className:'bar'},el('button',{className:'quiet',textContent:'Close',onclick:close}),
       room.room_bytes?el('a',{className:'button main',href:'/room/'+stamp,textContent:'Open in 3D'}):null));
   const ask=()=>{
@@ -264,7 +286,7 @@ const details=stamp=>attempt(async()=>{
   $('details-body').replaceChildren(...[
     el('div',{},el('h2',{id:'details-title',textContent:taken(stamp)}),
       el('p',{className:'soft',textContent:`${room.device_name} · Developed ${day(new Date(run.started_at*1e3))} · ${QUALITY[run.preset||'FULL']} quality`})),
-    el('label',{className:'name'},'Name',name),
+    el('label',{className:'name'},'Name',name),variants,
     run.error?el('section',{},el('h3',{className:'bad',textContent:'Could not develop this scan'}),el('p',{className:'soft',textContent:run.error}),
       room.room_bytes?el('p',{className:'soft',textContent:'The 3D view is from an earlier attempt.'}):null):null,
     el('dl',{className:'sizes'},tile('Splats',room.room_bytes?size(room.room_bytes):'None'),room.mesh_bytes?tile('Mesh',size(room.mesh_bytes)):null,tile(count(room.photos,'photo'),size(room.photo_bytes)),tile('Total',size(total(room)))),
@@ -300,7 +322,7 @@ let state=null;
 async function refresh(){
   state=await call('GET','/api/state');
   $('computer').textContent=state.name;
-  drawPhones(state.devices);drawNow(state.current,state.upload);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
+  drawPhones(state.devices);drawNow(state.current,state.upload,state.queue);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
 }
 async function loop(){
   if(!document.hidden){

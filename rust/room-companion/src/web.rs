@@ -7,7 +7,7 @@ use crate::archive::free_bytes;
 use crate::auth::random_hex;
 use crate::jobs::JobError;
 use crate::net::{build_pairing_uri, discover_local_hosts};
-use crate::rooms::{Cover, Room, Run};
+use crate::rooms::{Cover, Room, Run, Variant};
 use crate::server::{read_body_bytes, read_request_head, RequestHead, ServerContext};
 use crate::viewer::{valid_host, viewer_page};
 use qrcode::render::svg;
@@ -116,31 +116,51 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         return send_error(out, "403 Forbidden", reason);
     }
     let jobs = &ctx.server.jobs;
-    let segments: Vec<&str> = req.path.trim_matches('/').split('/').collect();
+    let parts: Vec<&str> = req.path.trim_matches('/').split('/').collect();
+    // Resolve the unqualified URLs of old bookmarks to the highest available quality.
+    let mut segments = parts.clone();
+    if let ["rooms", stamp, file @ ("room.ply" | "scan.bin" | "mesh.bin" | "mesh.glb")] =
+        parts.as_slice()
+    {
+        if let Some(preset) = jobs.rooms().best(stamp) {
+            segments = vec!["rooms", stamp, preset, file]
+        }
+    }
     match (req.method.as_str(), segments.as_slice()) {
         ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
         ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
         ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
-            let page = viewer_page(&format!("/rooms/{stamp}/scan.bin"), "/");
+            let Some(preset) = jobs.rooms().best(stamp) else {
+                return send_error(out, "404 Not Found", "unknown scan");
+            };
+            let page = viewer_page(&format!("/rooms/{stamp}/{preset}/scan.bin"), "/");
             send(out, "text/html; charset=utf-8", "no-store", page.as_bytes())
         }
-        ("GET", ["rooms", stamp, "room.ply"]) => {
-            send_file(out, "application/octet-stream", jobs.rooms().ply(stamp))
+        ("GET", ["rooms", stamp, preset, "room.ply"]) => send_file(
+            out,
+            "application/octet-stream",
+            jobs.rooms().variant(stamp, preset),
+        ),
+        ("GET", ["rooms", stamp, preset, "scan.bin"]) => {
+            match jobs.rooms().variant_packed(stamp, preset) {
+                Some(Ok(scan)) => send(out, "application/octet-stream", "no-store", &scan),
+                Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+                None => send_error(out, "404 Not Found", "scan not found"),
+            }
         }
-        ("GET", ["rooms", stamp, "scan.bin"]) => match jobs.rooms().packed(stamp) {
-            Some(Ok(scan)) => send(out, "application/octet-stream", "no-store", &scan),
-            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
-            None => send_error(out, "404 Not Found", "scan not found"),
-        },
-        ("GET", ["rooms", stamp, "mesh.bin"]) => match jobs.rooms().mesh(stamp) {
-            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
-            path => send_file(out, "application/octet-stream", path.and_then(Result::ok)),
-        },
-        ("GET", ["rooms", stamp, "mesh.glb"]) => match jobs.rooms().glb(stamp) {
-            Some(Ok(mesh)) => send(out, "model/gltf-binary", "no-store", &mesh),
-            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
-            None => send_error(out, "404 Not Found", "no photos"),
-        },
+        ("GET", ["rooms", stamp, preset, "mesh.bin"]) => {
+            match jobs.rooms().variant_mesh(stamp, preset) {
+                Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+                path => send_file(out, "application/octet-stream", path.and_then(Result::ok)),
+            }
+        }
+        ("GET", ["rooms", stamp, preset, "mesh.glb"]) => {
+            match jobs.rooms().variant_glb(stamp, preset) {
+                Some(Ok(mesh)) => send(out, "model/gltf-binary", "no-store", &mesh),
+                Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+                None => send_error(out, "404 Not Found", "no photos"),
+            }
+        }
         ("GET", ["rooms", stamp, "scan.zip"]) if jobs.rooms().get(stamp).is_some() => {
             send_zip(out, ctx, stamp)
         }
@@ -148,6 +168,29 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         ("GET", ["rooms", stamp, "images", name]) => {
             let photo = jobs.rooms().photo(stamp, &format!("images/{name}"));
             send_picture(out, photo)
+        }
+        ("GET", ["api", "rooms", stamp, "estimates"]) => match jobs.rooms().get(stamp) {
+            Some(r) => send_json(out, &jobs.estimates(r.photos)),
+            None => send_error(out, "404 Not Found", "unknown scan"),
+        },
+        ("POST", ["api", "rooms", stamp, "variants", preset]) => {
+            match jobs.develop_variant(stamp, preset) {
+                Ok(_) => send_json(out, &json!({"ok":true})),
+                Err(JobError::Busy) => {
+                    send_error(out, "409 Conflict", "Already developing or available")
+                }
+                Err(JobError::NoSpace(_)) => {
+                    send_error(out, "507 Insufficient Storage", "Not enough free space")
+                }
+                Err(_) => send_error(out, "400 Bad Request", "Cannot develop this quality"),
+            }
+        }
+        ("DELETE", ["api", "rooms", stamp, "variants", preset]) => {
+            match jobs.delete_variant(stamp, preset) {
+                Ok(_) => send_json(out, &json!({"ok":true})),
+                Err(JobError::Busy) => send_error(out, "409 Conflict", "Room is developing"),
+                Err(_) => send_error(out, "404 Not Found", "Cannot delete this quality"),
+            }
         }
         ("GET", ["api", "state"]) => send_json(out, &state(ctx)),
         ("GET", ["api", "rooms", stamp]) => match jobs.rooms().get(stamp) {
@@ -173,12 +216,19 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
             Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
             Err(_) => send_error(out, "404 Not Found", "room not found"),
         },
+        ("POST", ["api", "jobs", stamp, "cancel"]) => match jobs.cancel_scan(stamp) {
+            Ok(status) => send_json(out, &json!(status)),
+            Err(_) => send_error(out, "404 Not Found", "not developing"),
+        },
         ("POST", ["api", "pair"]) => match pairing(ctx) {
             Ok(body) => send_json(out, &body),
             Err(e) => send_error(out, "500 Internal Server Error", &e),
         },
         ("DELETE", ["api", "devices", id]) => match ctx.server.auth.revoke_device(id) {
-            Ok(true) => send_json(out, &json!({ "ok": true })),
+            Ok(true) => {
+                jobs.forget(id);
+                send_json(out, &json!({ "ok": true }))
+            }
             Ok(false) => send_error(out, "404 Not Found", "device not found"),
             Err(e) => send_error(out, "500 Internal Server Error", &e),
         },
@@ -193,6 +243,7 @@ struct NewName {
 
 #[derive(Serialize)]
 struct RoomSummary {
+    variants: Vec<Variant>,
     stamp: String,
     name: Option<String>,
     photos: u32,
@@ -211,6 +262,7 @@ impl From<Room> for RoomSummary {
             run.samples.clear();
         }
         Self {
+            variants: room.variants,
             stamp: room.stamp,
             name: room.name,
             photos: room.photos,
@@ -254,11 +306,13 @@ fn state(ctx: &WebContext) -> serde_json::Value {
             "received_bytes": u.received_bytes.load(Ordering::Relaxed),
         })
     });
+    let queue = server.jobs.queue();
     json!({
         "name": server.display_name,
         "devices": devices,
         "upload": upload,
-        "current": server.jobs.current(),
+        "current": queue.first(),
+        "queue":queue,
         "free_bytes": free_bytes(server.jobs.rooms().root()),
         "rooms": rooms,
     })

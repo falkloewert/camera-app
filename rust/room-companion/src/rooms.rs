@@ -3,7 +3,7 @@
 use crate::archive::validate_image_rel_path;
 use crate::auth::write_private_file;
 use crate::cover;
-use crate::jobs::{is_valid_stamp, JobState};
+use crate::jobs::{is_valid_stamp, JobState, PRESETS};
 use crate::mesh::Surface;
 use crate::metrics::Sample;
 use crate::scan::{pack, read_photos, Label, Points, Scene, Splats};
@@ -48,7 +48,16 @@ pub struct Cover {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Variant {
+    pub preset: String,
+    pub room_bytes: u64,
+    pub mesh_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Room {
+    #[serde(default)]
+    pub variants: Vec<Variant>,
     pub stamp: String,
     /// Given by the user, otherwise the page shows date and time only.
     #[serde(default)]
@@ -84,11 +93,37 @@ impl RoomStore {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
         }
-        Ok(Self {
+        let store = Self {
             root,
             drawing: Mutex::new(()),
             meshing: Mutex::new(()),
-        })
+        };
+        // Migrate only known output files. Moving the PLY last makes interruption resumable.
+        for room in store.list() {
+            let dir = store.root.join(&room.stamp);
+            if !dir.join("room.ply").is_file() {
+                continue;
+            }
+            let preset = room
+                .runs
+                .iter()
+                .rev()
+                .find(|r| r.state == JobState::Done)
+                .and_then(|r| r.preset.as_deref())
+                .unwrap_or("FULL");
+            if !PRESETS.contains(&preset) {
+                continue;
+            }
+            let target = dir.join(preset);
+            fs::create_dir_all(&target)?;
+            for name in ["aligned", PICTURE, SURFACE, "room.ply"] {
+                let from = dir.join(name);
+                if from.exists() && !target.join(name).exists() {
+                    fs::rename(from, target.join(name))?
+                }
+            }
+        }
+        Ok(store)
     }
 
     pub fn root(&self) -> &Path {
@@ -114,8 +149,14 @@ impl RoomStore {
         if !photos.exists() {
             fs::rename(capture, &photos)?;
         }
+        let preset = run.preset.as_deref().unwrap_or("FULL");
+        if !PRESETS.contains(&preset) {
+            return Err(io::Error::other("unknown preset"));
+        }
+        let dir = dir.join(preset);
         let ply = dir.join("room.ply");
         if run.state == JobState::Done {
+            fs::create_dir_all(&dir)?;
             let fresh = dir.join("room.ply.new");
             let _ = fs::remove_file(&fresh);
             if fs::hard_link(result, &fresh).is_err() {
@@ -139,12 +180,13 @@ impl RoomStore {
             .unwrap_or_default();
         runs.push(run);
         let (count, image_bytes) = measure(&photos.join("images"));
-        let room = Room {
+        let mut room = Room {
+            variants: vec![],
             stamp: stamp.to_string(),
             name,
             device_name: device_name.to_string(),
             photos: count,
-            photo_bytes: image_bytes + measure(&photos).1 + measure(&dir.join("aligned")).1,
+            photo_bytes: image_bytes + measure(&photos).1,
             room_bytes: fs::metadata(&ply).map(|m| m.len()).unwrap_or(0),
             mesh_bytes: 0,
             cover: fs::read_to_string(photos.join("transforms.json"))
@@ -152,6 +194,7 @@ impl RoomStore {
                 .and_then(|t| choose_cover(&t)),
             runs,
         };
+        self.sizes(&mut room);
         self.write(&room)
     }
 
@@ -178,7 +221,10 @@ impl RoomStore {
         }
         let dir = self.root.join(stamp);
         let mut room: Room = serde_json::from_slice(&fs::read(dir.join("room.json")).ok()?).ok()?;
-        room.mesh_bytes = fs::metadata(dir.join(SURFACE)).map_or(0, |m| m.len());
+        if room.stamp != stamp {
+            return None;
+        }
+        self.sizes(&mut room);
         Some(room)
     }
 
@@ -194,9 +240,51 @@ impl RoomStore {
         rooms
     }
 
+    fn sizes(&self, room: &mut Room) {
+        room.variants = PRESETS
+            .iter()
+            .filter_map(|p| {
+                let ply = self.variant(&room.stamp, p)?;
+                Some(Variant {
+                    preset: p.to_string(),
+                    room_bytes: fs::metadata(&ply).ok()?.len(),
+                    mesh_bytes: fs::metadata(ply.with_file_name(SURFACE)).map_or(0, |m| m.len()),
+                })
+            })
+            .collect();
+        room.room_bytes = room.variants.iter().map(|v| v.room_bytes).sum();
+        room.mesh_bytes = room.variants.iter().map(|v| v.mesh_bytes).sum();
+    }
+
+    pub fn variant(&self, stamp: &str, preset: &str) -> Option<PathBuf> {
+        if !is_valid_stamp(stamp) || !PRESETS.contains(&preset) {
+            return None;
+        }
+        let path = self.root.join(stamp).join(preset).join("room.ply");
+        path.is_file().then_some(path)
+    }
+
+    pub fn best(&self, stamp: &str) -> Option<&'static str> {
+        PRESETS
+            .into_iter()
+            .rev()
+            .find(|p| self.variant(stamp, p).is_some())
+    }
+
     pub fn ply(&self, stamp: &str) -> Option<PathBuf> {
-        let path = self.root.join(stamp).join("room.ply");
-        (is_valid_stamp(stamp) && path.is_file()).then_some(path)
+        self.variant(stamp, self.best(stamp)?)
+    }
+
+    pub fn delete_variant(&self, stamp: &str, preset: &str) -> io::Result<bool> {
+        let _drawing = self.drawing.lock().unwrap();
+        let Some(ply) = self.variant(stamp, preset) else {
+            return Ok(false);
+        };
+        fs::remove_dir_all(ply.parent().unwrap())?;
+        if let Some(room) = self.get(stamp) {
+            self.write(&room)?
+        }
+        Ok(true)
     }
 
     pub fn photo(&self, stamp: &str, file: &str) -> Option<PathBuf> {
@@ -236,12 +324,17 @@ impl RoomStore {
 
     /// The packed surface, see [`Surface::pack`]. Takes some seconds the first time. None without photos or splats.
     pub fn mesh(&self, stamp: &str) -> Option<Result<PathBuf, String>> {
+        self.variant_mesh(stamp, self.best(stamp)?)
+    }
+
+    pub fn variant_mesh(&self, stamp: &str, preset: &str) -> Option<Result<PathBuf, String>> {
+        let ply = self.variant(stamp, preset)?;
         if !self.has_photos(stamp) {
             return None;
         }
         // One after the other: each needs a lot of memory and all processors.
         let _meshing = self.meshing.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = self.root.join(stamp);
+        let dir = ply.parent()?;
         let path = dir.join(SURFACE);
         if path.is_file() {
             return Some(Ok(path));
@@ -249,7 +342,8 @@ impl RoomStore {
         let made = || {
             let developed = || fs::metadata(dir.join("room.ply")).and_then(|m| m.modified());
             let before = developed()?;
-            let surface = Surface::build(&dir).map_err(io::Error::other)?;
+            let surface = Surface::from_capture(dir, &self.root.join(stamp).join("capture"))
+                .map_err(io::Error::other)?;
             let packed = surface.pack()?;
             let fresh = dir.join("mesh.bin.new");
             let _drawing = self.drawing.lock().unwrap();
@@ -271,7 +365,11 @@ impl RoomStore {
 
     /// The surface as a file for 3D programs.
     pub fn glb(&self, stamp: &str) -> Option<Result<Vec<u8>, String>> {
-        let path = self.mesh(stamp)?;
+        self.variant_glb(stamp, self.best(stamp)?)
+    }
+
+    pub fn variant_glb(&self, stamp: &str, preset: &str) -> Option<Result<Vec<u8>, String>> {
+        let path = self.variant_mesh(stamp, preset)?;
         Some(path.and_then(|p| {
             let surface = fs::read(p).and_then(|packed| Surface::unpack(&packed));
             Ok(surface.map_err(|e| e.to_string())?.glb())
@@ -280,12 +378,16 @@ impl RoomStore {
 
     /// Everything the 3D page shows, see [`crate::scan`].
     pub fn packed(&self, stamp: &str) -> Option<Result<Vec<u8>, String>> {
-        let ply = self.ply(stamp)?;
+        self.variant_packed(stamp, self.best(stamp)?)
+    }
+
+    pub fn variant_packed(&self, stamp: &str, preset: &str) -> Option<Result<Vec<u8>, String>> {
+        let ply = self.variant(stamp, preset)?;
         let room = self.get(stamp)?;
         let label = Label {
             stamp: Some(room.stamp),
             name: room.name,
-            ply_bytes: room.room_bytes,
+            ply_bytes: fs::metadata(&ply).ok()?.len(),
             all_bytes: room.room_bytes + room.photo_bytes,
             mesh: self.has_photos(stamp),
         };
@@ -298,7 +400,7 @@ impl RoomStore {
     fn scene(&self, stamp: &str, ply: &Path) -> Result<Scene, String> {
         let dir = self.root.join(stamp);
         let from = |file: &str| {
-            let aligned = dir.join("aligned").join(file);
+            let aligned = ply.with_file_name("aligned").join(file);
             if aligned.is_file() {
                 aligned
             } else {
@@ -317,14 +419,21 @@ impl RoomStore {
     /// Writes all files of a scan to `target`. Nothing in there gets smaller by compressing.
     pub fn zip(&self, stamp: &str, target: File) -> io::Result<File> {
         let dir = self.root.join(stamp);
-        let mesh = self.glb(stamp).and_then(Result::ok);
         let mut zip = ZipWriter::new(target);
         let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        if let Some(mesh) = mesh {
-            zip.start_file(format!("{stamp}/mesh.glb"), plain)?;
-            zip.write_all(&mesh)?;
+        let mut folders = vec![String::new(), "capture".into(), "capture/images".into()];
+        for preset in PRESETS {
+            if self.variant(stamp, preset).is_none() {
+                continue;
+            }
+            if let Some(Ok(mesh)) = self.variant_glb(stamp, preset) {
+                zip.start_file(format!("{stamp}/{preset}/mesh.glb"), plain)?;
+                zip.write_all(&mesh)?;
+            }
+            folders.push(preset.into());
+            folders.push(format!("{preset}/aligned"));
         }
-        for folder in ["", "capture", "capture/images", "aligned"] {
+        for folder in &folders {
             let Ok(entries) = fs::read_dir(dir.join(folder)) else {
                 continue;
             };
@@ -465,8 +574,13 @@ mod tests {
         let zip = root.join("all.zip");
         rooms.zip(stamp, File::create(&zip).unwrap()).unwrap();
         let mut zip = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
-        assert!(zip.by_name(&format!("{stamp}/mesh.glb")).unwrap().size() > 10_000);
-        assert!(zip.by_name(&format!("{stamp}/mesh.bin")).is_err());
+        assert!(
+            zip.by_name(&format!("{stamp}/FULL/mesh.glb"))
+                .unwrap()
+                .size()
+                > 10_000
+        );
+        assert!(zip.by_name(&format!("{stamp}/FULL/mesh.bin")).is_err());
 
         keep().unwrap();
         assert!(!path.exists(), "the camera positions may have changed");

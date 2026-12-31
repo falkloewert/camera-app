@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod auth;
 pub mod cover;
+mod estimate;
 pub mod jobs;
 pub mod mesh;
 pub mod metrics;
@@ -349,6 +350,19 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
         .unwrap();
         assert_eq!(st, 200);
         assert!(ply.ends_with(b"FAKEPLY"));
+        let capture =
+            fs::read(root.join("rooms/20261230-140000-001/capture/transforms.json")).unwrap();
+        for (proof, expected) in [("wrong".to_owned(), 404), (sha256_hex(&capture), 200)] {
+            let mut tls = tls_connect(srv.local_addr, &srv.cert_fingerprint_hex).unwrap();
+            write!(tls,"GET /v1/rooms/20261230-140000-001/FULL HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Capture: {proof}\r\n\r\n").unwrap();
+            tls.flush().unwrap();
+            let mut header = [0; 12];
+            tls.read_exact(&mut header).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&header),
+                format!("HTTP/1.1 {expected}")
+            );
+        }
 
         let (st, _) = tls_request(
             srv.local_addr,
@@ -545,12 +559,61 @@ printf "$MODE" > "$3"
         assert!(room.runs[3].stage_secs[0] >= 0.15);
 
         // Deleting also drops the finished job, so the next Develop really runs again.
+        assert_eq!(
+            fs::read(jobs.result_path("phone", STAMP).unwrap()).unwrap(),
+            b"second"
+        );
+        jobs.delete("phone", STAMP).unwrap();
         develop(&jobs, "third");
         jobs.delete_room(STAMP).unwrap();
         assert!(jobs.rooms().list().is_empty());
         develop(&jobs, "third");
         assert_eq!(fs::read(&ply).unwrap(), b"third");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn queue_recovers_in_order_and_skips_cancelled_jobs() {
+        let root = temp_dir("fifo");
+        let worker = write_fake_worker(&root, r#"sleep 0.3; printf "$4" > "$3""#);
+        let manager =
+            || JobManager::new(&root, worker.clone(), vec![], 1, Duration::from_secs(30)).unwrap();
+        let jobs = manager();
+        let zip = capture_zip_on_disk(&root);
+        let stamps = [
+            "20261230-100003-001",
+            "20261230-100001-001",
+            "20261230-100002-001",
+            "20261230-100004-001",
+        ];
+        for stamp in stamps {
+            jobs.submit("phone", "Phone", stamp, "FULL", &zip, true)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
+        assert!(jobs.estimates(100).is_empty());
+        assert_eq!(jobs.queue()[1].status.state, JobState::Queued);
+        assert!(jobs.list("other").is_empty());
+        assert!(matches!(jobs.delete_room(stamps[1]), Err(JobError::Busy)));
+        jobs.cancel("phone", stamps[3]).unwrap();
+        // Simulate process loss: stop the child, leaving exactly the on-disk queue.
+        jobs.stop_for_test();
+        drop(jobs);
+        let jobs = manager();
+        assert_eq!(
+            jobs.queue()
+                .iter()
+                .map(|j| j.status.stamp.as_str())
+                .collect::<Vec<_>>(),
+            stamps[..3]
+        );
+        wait_until_idle(&jobs);
+        for stamp in &stamps[..3] {
+            assert_eq!(jobs.status("phone", stamp).unwrap().state, JobState::Done);
+            assert_eq!(jobs.rooms().get(stamp).unwrap().runs.len(), 1);
+        }
+        assert!(jobs.rooms().get(stamps[3]).is_none());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]
@@ -621,6 +684,69 @@ printf "$MODE" > "$3"
 
     #[cfg(unix)]
     #[test]
+    fn phone_and_browser_share_the_queue_but_keep_results_separate() {
+        let root = temp_dir("variants");
+        let worker = write_fake_worker(
+            &root,
+            r#"test -f "$1/transforms.json" || exit 1; sleep 0.15; printf "$4" > "$3""#,
+        );
+        let manager =
+            || JobManager::new(&root, worker.clone(), vec![], 1, Duration::from_secs(30)).unwrap();
+        let jobs = manager();
+        let zip = capture_zip_on_disk(&root);
+        let stamp = "20261230-114422-001";
+        jobs.submit("phone", "Phone", stamp, "FULL", &zip, true)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        wait_until_idle(&jobs);
+        let dir = root.join("rooms").join(stamp);
+        // Recreate the old layout, including a failed last attempt with a different preset.
+        fs::rename(dir.join("FULL/room.ply"), dir.join("room.ply")).unwrap();
+        let mut room = jobs.rooms().get(stamp).unwrap();
+        room.runs[0].preset = None;
+        let mut failed = room.runs[0].clone();
+        failed.state = JobState::Failed;
+        failed.preset = Some("MEDIUM".into());
+        room.runs.push(failed);
+        fs::write(dir.join("room.json"), serde_json::to_vec(&room).unwrap()).unwrap();
+        drop(jobs);
+        let jobs = manager();
+        assert!(jobs.rooms().variant(stamp, "FULL").is_some());
+        assert!(jobs.rooms().variant(stamp, "MEDIUM").is_none());
+        jobs.submit("phone", "Phone", "20261230-114422-002", "FULL", &zip, true)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        jobs.develop_variant(stamp, "MEDIUM")
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(jobs.queue()[1].status.state, JobState::Queued);
+        assert!(matches!(
+            jobs.delete_variant(stamp, "FULL"),
+            Err(JobError::Busy)
+        ));
+        jobs.cancel_scan(stamp).unwrap();
+        wait_until_idle(&jobs);
+        for p in ["MEDIUM", "MAXIMUM"] {
+            jobs.develop_variant(stamp, p)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            wait_until_idle(&jobs);
+            assert_eq!(
+                fs::read_to_string(jobs.rooms().variant(stamp, p).unwrap()).unwrap(),
+                p
+            );
+        }
+        assert_eq!(jobs.rooms().get(stamp).unwrap().variants.len(), 3);
+        assert!(jobs.rooms().variant(stamp, "..").is_none());
+        jobs.delete_variant(stamp, "MEDIUM").unwrap();
+        assert_eq!(
+            fs::read(jobs.result_path("phone", stamp).unwrap()).unwrap(),
+            b"FULL"
+        );
+        assert!(jobs.list("browser").is_empty());
+        assert_eq!(manager().rooms().get(stamp).unwrap().variants.len(), 2);
+        assert!(dir.join("capture/transforms.json").is_file());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn name_and_positions_survive_developing_again() {
         const STAMP: &str = "20261230-161207-308";
         let root = temp_dir("again");
@@ -644,7 +770,7 @@ cp sample.ply "$3""#,
             jobs.start_or_attach("phone", "Pixel", STAMP, "FULL", &zip)
                 .unwrap_or_else(|e| panic!("{e:?}"));
             wait_until_idle(&jobs);
-            let positions = fs::read_to_string(dir.join("aligned/transforms.json")).unwrap();
+            let positions = fs::read_to_string(dir.join("FULL/aligned/transforms.json")).unwrap();
             positions.trim().to_string()
         };
         assert_eq!(develop(), "1");
@@ -670,13 +796,13 @@ cp sample.ply "$3""#,
         assert_eq!(
             names,
             [
-                "aligned/transforms.json",
+                "FULL/aligned/transforms.json",
+                "FULL/room.ply",
                 "capture/depth.bin.gz",
                 "capture/images/frame_0000.jpg",
                 "capture/points3d.ply",
                 "capture/transforms.json",
                 "room.json",
-                "room.ply",
             ]
             .map(|n| format!("{STAMP}/{n}"))
         );

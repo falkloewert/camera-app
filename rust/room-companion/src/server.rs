@@ -368,6 +368,7 @@ fn handle_connection(
 
     if req.method == "POST" && req.path == "/v1/unpair" {
         let _ = ctx.auth.revoke_token(token);
+        ctx.jobs.forget(&device.token_id);
         return write_json(&mut tls, "200 OK", &serde_json::json!({ "ok": true }));
     }
 
@@ -380,11 +381,44 @@ fn handle_connection(
                 status: if busy { "busy" } else { "idle" },
                 name: ctx.display_name.clone(),
                 busy_job: my_running,
-                version: 2,
+                version: 4,
             },
         );
     }
 
+    if req.method == "GET" {
+        if let Some(rest) = req.path.strip_prefix("/v1/rooms/") {
+            // A paired phone must also possess the original capture. Works for old
+            // scans and after re-pairing, without exposing a list of other rooms.
+            let (stamp, preset) = rest.split_once('/').unwrap_or((rest, ""));
+            let rooms = ctx.jobs.rooms();
+            if let Some(room) = rooms.get(stamp) {
+                let proof = fs::read(rooms.root().join(stamp).join("capture/transforms.json"))
+                    .ok()
+                    .map(|b| crate::auth::sha256_hex(&b));
+                if proof.is_some() && req.headers.get("x-capture") == proof.as_ref() {
+                    if preset.is_empty() {
+                        return write_json(&mut tls, "200 OK", &room.variants);
+                    }
+                    if let Some(path) = rooms.variant(stamp, preset) {
+                        return write_file_response(&mut tls, &path);
+                    }
+                }
+            }
+            return write_error(&mut tls, "404 Not Found", "scan not found");
+        }
+        if req.path == "/v1/jobs" {
+            return write_json(&mut tls, "200 OK", &ctx.jobs.list(&device.token_id));
+        }
+        if let Some(n) = req
+            .path
+            .strip_prefix("/v1/estimates/")
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|n| (1..=600).contains(n))
+        {
+            return write_json(&mut tls, "200 OK", &ctx.jobs.estimates(n));
+        }
+    }
     if let Some(rest) = req.path.strip_prefix("/v1/jobs/") {
         let segs: Vec<&str> = rest.split('/').collect();
         match (req.method.as_str(), segs.as_slice()) {
@@ -396,9 +430,10 @@ fn handle_connection(
                 let preset = req.headers.get("x-preset").map_or("FULL", String::as_str);
                 // Listed until the job has started, so the page never shows a gap in between.
                 let listed = ListedUpload::new(&ctx.uploads, &device.device_name, content_len);
-                let tmp_zip = ctx
-                    .tmp_dir
-                    .join(format!("upload-{}-{}.zip", device.token_id, stamp));
+                let tmp_zip = ctx.tmp_dir.join(format!(
+                    "upload-{}.zip",
+                    crate::auth::random_hex(16).map_err(io::Error::other)?
+                ));
                 let upload_res = stream_body_to_file(
                     &mut tls,
                     &req.leftover,
@@ -410,12 +445,13 @@ fn handle_connection(
                     let _ = fs::remove_file(&tmp_zip);
                     return write_error(&mut tls, "400 Bad Request", &e.to_string());
                 }
-                let start_res = ctx.jobs.start_or_attach(
+                let start_res = ctx.jobs.submit(
                     &device.token_id,
                     &device.device_name,
                     stamp,
                     preset,
                     &tmp_zip,
+                    req.headers.get("x-queue").is_some_and(|s| s == "1"),
                 );
                 let _ = fs::remove_file(&tmp_zip);
                 drop(listed);
