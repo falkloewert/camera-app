@@ -75,7 +75,6 @@ class ZoomProbeActivity : Activity() {
             keepScreenOn = true
             addView(frame, FrameLayout.LayoutParams(width, width * 4 / 3, Gravity.CENTER))
         })
-        window.attributes = window.attributes.apply { screenBrightness = 0.5f }
         live.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) = Unit
             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = Unit
