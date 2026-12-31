@@ -86,6 +86,12 @@ class ViewerSpeedTest {
                     @JavascriptInterface fun say(text: String) = answers.add(text)
                 }, "host")
                 it.webViewClient = object : WebViewClient() {
+                    // Earlier the script would still run in the empty page before this one.
+                    override fun onPageFinished(view: WebView, url: String) = view.evaluateJavascript(
+                        "(function wait(){const b=window.bench,e=document.getElementById('load');" +
+                            "if(b&&b.mesh())host.say('ready splats='+b.splats+' withoutMeshMs='+Math.round(b.loaded));" +
+                            "else if(e&&e.textContent.startsWith('Error'))host.say(e.textContent);else setTimeout(wait,50)})()", null)
+
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                         val path = request.url.path.orEmpty()
                         return when {
@@ -102,10 +108,7 @@ class ViewerSpeedTest {
         }) { scenario ->
             fun run(script: String) = scenario.onActivity { web.evaluateJavascript(script, null) }
             fun answer(seconds: Long) = checkNotNull(answers.poll(seconds, TimeUnit.SECONDS)) { "No answer from the page" }
-            run("(function wait(){const b=window.bench,e=document.getElementById('load');" +
-                "if(b&&b.mesh())host.say('ready splats='+b.splats+' withoutMeshMs='+Math.round(b.loaded));" +
-                "else if(e&&e.textContent.startsWith('Error'))host.say(e.textContent);else setTimeout(wait,50)})()")
-            val ready = answer(90)
+            val ready = answer(60)
             status("web $quality $ready withMeshMs=${SystemClock.elapsedRealtime() - started}")
             assertTrue(ready, ready.startsWith("ready"))
             SystemClock.sleep(1500)
