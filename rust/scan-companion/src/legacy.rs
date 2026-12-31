@@ -228,15 +228,25 @@ mod tests {
         fs::create_dir_all(old_dir.join("FULL")).unwrap();
         fs::write(old_dir.join(LEGACY_METADATA_FILE), b"metadata").unwrap();
         fs::write(old_dir.join(LEGACY_SPLAT_FILE), b"legacy-root-ply").unwrap();
-        fs::write(old_dir.join("FULL").join(LEGACY_SPLAT_FILE), b"legacy-full-ply").unwrap();
+        fs::write(
+            old_dir.join("FULL").join(LEGACY_SPLAT_FILE),
+            b"legacy-full-ply",
+        )
+        .unwrap();
 
         let scans = migrate_scan_storage(&root).unwrap();
         assert_eq!(scans, root.join("scans"));
         assert!(!root.join(LEGACY_ROOMS_DIR).exists());
         let migrated = scans.join(stamp);
         assert_eq!(fs::read(migrated.join("scan.json")).unwrap(), b"metadata");
-        assert_eq!(fs::read(migrated.join("scan.ply")).unwrap(), b"legacy-root-ply");
-        assert_eq!(fs::read(migrated.join("FULL/scan.ply")).unwrap(), b"legacy-full-ply");
+        assert_eq!(
+            fs::read(migrated.join("scan.ply")).unwrap(),
+            b"legacy-root-ply"
+        );
+        assert_eq!(
+            fs::read(migrated.join("FULL/scan.ply")).unwrap(),
+            b"legacy-full-ply"
+        );
         assert!(!migrated.join(LEGACY_METADATA_FILE).exists());
         assert!(!migrated.join(LEGACY_SPLAT_FILE).exists());
         assert!(!migrated.join("FULL").join(LEGACY_SPLAT_FILE).exists());
@@ -244,7 +254,10 @@ mod tests {
         // New files are already there: an old leftover never overwrites them.
         fs::write(migrated.join("FULL").join(LEGACY_SPLAT_FILE), b"old").unwrap();
         migrate_scan_storage(&root).unwrap();
-        assert_eq!(fs::read(migrated.join("FULL/scan.ply")).unwrap(), b"legacy-full-ply");
+        assert_eq!(
+            fs::read(migrated.join("FULL/scan.ply")).unwrap(),
+            b"legacy-full-ply"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -256,7 +269,10 @@ mod tests {
         );
         assert_eq!(phone_api_path("/v1/scans/x"), "/v1/scans/x");
         assert_eq!(web_path("/api/rooms/abc/name"), "/api/scans/abc/name");
-        assert_eq!(web_path("/rooms/abc/FULL/room.ply"), "/scans/abc/FULL/scan.ply");
+        assert_eq!(
+            web_path("/rooms/abc/FULL/room.ply"),
+            "/scans/abc/FULL/scan.ply"
+        );
         assert_eq!(web_path("/rooms/abc/room.ply"), "/scans/abc/scan.ply");
         assert_eq!(web_path("/room/abc"), "/scan/abc");
         assert_eq!(web_path("/scans/abc/cover"), "/scans/abc/cover");

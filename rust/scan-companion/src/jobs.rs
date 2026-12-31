@@ -2,7 +2,7 @@ use crate::archive::{check_free_disk_space, extract_capture_zip};
 use crate::auth::{now_unix, random_hex, write_private_file};
 use crate::estimate::{History, Pace};
 use crate::metrics::{Meter, Sample};
-use crate::scans::{ScanStore, Run};
+use crate::scans::{Run, ScanStore};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;

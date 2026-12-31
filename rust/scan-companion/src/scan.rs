@@ -214,8 +214,7 @@ impl Splats {
             .iter()
             // Legacy compatibility read path (#468/#472): older splat files wrote "Room scan start".
             .find(|c| {
-                c.contains("3D scan start")
-                    || c.contains(crate::legacy::LEGACY_SCAN_START_COMMENT)
+                c.contains("3D scan start") || c.contains(crate::legacy::LEGACY_SCAN_START_COMMENT)
             });
         if let Some(line) = line {
             for (slot, word) in start.iter_mut().zip(line.split_whitespace().skip(4)) {

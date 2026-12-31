@@ -59,8 +59,7 @@ fn default_storage_dir() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|_| env::var("LOCALAPPDATA").map(PathBuf::from))
         .unwrap_or_else(|_| {
-            PathBuf::from(env::var("HOME").unwrap_or_else(|_| ".".to_string()))
-                .join(".local/share")
+            PathBuf::from(env::var("HOME").unwrap_or_else(|_| ".".to_string())).join(".local/share")
         });
     let current = base.join("scan-companion");
     let legacy_dir = base.join(legacy::LEGACY_DIR_NAME);
