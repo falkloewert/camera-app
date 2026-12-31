@@ -2,6 +2,8 @@ package de.falkloewert.cameraapp.core.camera
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,6 +13,7 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult as R
 import android.hardware.camera2.TotalCaptureResult
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock.elapsedRealtime as now
@@ -50,6 +53,7 @@ class ZoomProbeActivity : Activity() {
     lateinit var inset: ImageView
     @Volatile var updates = 0
     @Volatile var frames = 0
+    val frameTimes = java.util.Collections.synchronizedList(mutableListOf<Long>())
     var wide = false
     private var last = 0L
     private val stroke = Paint().apply {
@@ -70,12 +74,14 @@ class ZoomProbeActivity : Activity() {
             keepScreenOn = true
             addView(frame, FrameLayout.LayoutParams(width, width * 4 / 3, Gravity.CENTER))
         })
+        window.attributes = window.attributes.apply { screenBrightness = 0.5f }
         live.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) = Unit
             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = Unit
             override fun onSurfaceTextureDestroyed(s: SurfaceTexture) = true
             override fun onSurfaceTextureUpdated(s: SurfaceTexture) {
                 frames++
+                frameTimes.add(now())
                 if (!wide || now() - last < 80) return
                 last = now()
                 val bitmap = live.getBitmap(240, 320) ?: return
@@ -92,6 +98,8 @@ class ZoomProbeActivity : Activity() {
         live.scaleY = live.scaleX
         if (!enabled) inset.setImageDrawable(null)
     }
+
+    fun mainTimes(): List<Long> = synchronized(frameTimes) { frameTimes.toList() }
 }
 
 /** #380. Manual only, on a fixed detailed target. No media store writes or fallback to JPEG. */
@@ -170,6 +178,9 @@ class ZoomProbeTest {
         Log.i(TAG, "$name frames=$count thumbs=$thumbs switch=${switched-pressed} " +
             "start=${if (started > 0) started-pressed else -1} save=${end-pressed} return=${back-pressed} " +
             "thermal=${power.currentThermalStatus} before=${before.describe()} ready=${ready.describe()} still=${still?.describe()}")
+        File(dir, "result.txt").appendText("${now()} $name frames=$count thumbs=$thumbs switch=${switched-pressed} " +
+            "start=${if (started > 0) started-pressed else -1} save=${end-pressed} return=${back-pressed} " +
+            "thermal=${power.currentThermalStatus} before=${before.describe()} ready=${ready.describe()} still=${still?.describe()}\n")
         still?.let { check(it[R.CONTROL_ZOOM_RATIO] == TELE) }
         File(dir, "$name.png").outputStream().use { checkNotNull(view[0]).compress(Bitmap.CompressFormat.PNG, 100, it) }
         check(power.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE)
@@ -217,5 +228,71 @@ class ZoomProbeTest {
                 inst.runOnMainSync { provider.unbindAll() }
             }
         }
+    }
+
+    private fun heatLine(deltaFrames: Int = 0): String {
+        val battery = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val temp = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
+        val headroom = runCatching { power.getThermalHeadroom(0) }.getOrNull()
+        return "heat=${power.currentThermalStatus} temp=$temp headroom=$headroom frames=$deltaFrames"
+    }
+
+    @Test fun heatPreview() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("heatProbe") == "yes")
+        val ms = args.getString("ms", "60000").toLong()
+        val zoomRatio = args.getString("zoom", "30").toFloat()
+        val dir = File(context.cacheDir, "heat-a-${now()}").apply { check(mkdir()) }
+        fun logHeat(message: String) {
+            File(dir, "result.txt").appendText("${now()} $message\n")
+            Log.i("Heat380", message)
+        }
+        val scan = runBlocking { CameraXCapabilityScanner.scanFast(context) }
+        val provider = requireNotNull(scan.provider)
+        val state = CameraUiState()
+        val plan = bindPlan(state, scan.capabilities, 1, false)
+        check(plan.ultraHdr && !plan.night && !plan.dual && plan.photoSize == null)
+        val cases = BoundUseCases({ null }, { error("No video") }, { observer }, { _, _, _ -> plan })
+        ActivityScenario.launch(ZoomProbeActivity::class.java).use { scenario ->
+            scenario.onActivity { screen = it }
+            inst.waitForIdleSync()
+            waitFor { screen.live.isAvailable }
+            try {
+                scenario.onActivity {
+                    val surfaceProvider = Preview.SurfaceProvider { request ->
+                        val size = request.resolution
+                        val texture = checkNotNull(screen.live.surfaceTexture)
+                        texture.setDefaultBufferSize(size.width, size.height)
+                        val surface = Surface(texture)
+                        request.provideSurface(surface, context.mainExecutor) { surface.release() }
+                    }
+                    val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                    val target = PreviewAttachment(1, surfaceProvider, owner, null, null, null, null) { _, _ -> }
+                    camera = cases.bindPhoto(provider, target, CameraSelector.DEFAULT_BACK_CAMERA, state, scan.capabilities, plan)
+                    capture = checkNotNull(cases.imageCapture)
+                    check(cases.ultraHdrFailed.isEmpty())
+                }
+                camera.cameraControl.setZoomRatio(zoomRatio).get(5, SECONDS)
+                Thread.sleep(2000)
+                val begin = now()
+                val frames0 = screen.frames
+                logHeat("start zoom=$zoomRatio ms=$ms ${heatLine()}")
+                var lastFrames = frames0
+                while (now() - begin < ms) {
+                    Thread.sleep(1000)
+                    val delta = screen.frames - lastFrames
+                    lastFrames = screen.frames
+                    logHeat("t=${now() - begin} ${heatLine(delta)}")
+                }
+                val total = screen.frames - frames0
+                logHeat("summary ms=${now() - begin} frames=$total fps=${"%.1f".format(total * 1000.0 / (now() - begin))} ${heatLine()}")
+            } finally {
+                inst.runOnMainSync { provider.unbindAll() }
+            }
+        }
+        Thread.sleep(5000)
+        logHeat("afterClose ${heatLine()}")
     }
 }
