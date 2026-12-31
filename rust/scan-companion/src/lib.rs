@@ -364,6 +364,13 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
                 format!("HTTP/1.1 {expected}")
             );
         }
+        // Legacy compatibility read path (#472): an already installed app still asks /v1/rooms/.
+        let mut tls = tls_connect(srv.local_addr, &srv.cert_fingerprint_hex).unwrap();
+        write!(tls,"GET /v1/rooms/20261230-140000-001/FULL HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Capture: {}\r\n\r\n", sha256_hex(&capture)).unwrap();
+        tls.flush().unwrap();
+        let mut header = [0; 12];
+        tls.read_exact(&mut header).unwrap();
+        assert_eq!(String::from_utf8_lossy(&header), "HTTP/1.1 200");
 
         let (st, _) = tls_request(
             srv.local_addr,
@@ -1004,6 +1011,9 @@ cp sample.ply "$3""#,
                 "{file}"
             );
         }
+        // Legacy compatibility read path (#472): old bookmarks and page URLs still work.
+        assert_eq!(send("GET", &format!("/api/rooms/{scan}"), &own).0, 200);
+        assert_eq!(send("GET", &format!("/rooms/{scan}/cover"), &own).0, 200);
         assert_eq!(fs::read_dir(root.join("tmp")).unwrap().count(), 0);
         drop(web);
         drop(phones);
