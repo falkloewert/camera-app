@@ -123,26 +123,8 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
         motionNs += System.nanoTime() - began
         if (!used) return false
         if (pictures > 0) movedAt = ns
-        paint(ns, frame, tracker.place, if (pictures == 0) null else ahead(tracker.place.turn, tracker.dirX, tracker.dirY))
+        paint(ns, frame, tracker.place, if (pictures == 0) null else sweepAhead(width, height, tracker.place.turn, tracker.dirX, tracker.dirY))
         return true
-    }
-
-    /** The half of the view that lies ahead of the slit, in frame pixels. */
-    private fun ahead(turn: Float, dirX: Float, dirY: Float): Path? {
-        val length = hypot(dirX, dirY)
-        if (length < 1e-4f) return null
-        val x = (cos(turn) * dirX + sin(turn) * dirY) / length
-        val y = (-sin(turn) * dirX + cos(turn) * dirY) / length
-        val far = (width + height).toFloat()
-        val half = Path().apply {
-            moveTo(width / 2f - y * far, height / 2f + x * far)
-            lineTo(width / 2f + y * far, height / 2f - x * far)
-            lineTo(width / 2f + (y + x) * far, height / 2f + (y - x) * far)
-            lineTo(width / 2f + (x - y) * far, height / 2f + (y + x) * far)
-            close()
-        }
-        val view = Path().apply { addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW) }
-        return half.apply { op(view, Path.Op.INTERSECT) }
     }
 
     private fun paint(ns: Long, frame: Bitmap, at: Place, part: Path?) {
@@ -167,4 +149,22 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
         pictures++
         way.append("$ns,${at.x},${at.y},${at.turn},${at.zoom}\n")
     }
+}
+
+/** The half of the view that lies ahead of the slit, in frame pixels. */
+internal fun sweepAhead(width: Int, height: Int, turn: Float, dirX: Float, dirY: Float): Path? {
+    val length = hypot(dirX, dirY)
+    if (length < 1e-4f) return null
+    val x = (cos(turn) * dirX + sin(turn) * dirY) / length
+    val y = (-sin(turn) * dirX + cos(turn) * dirY) / length
+    val far = (width + height).toFloat()
+    val half = Path().apply {
+        moveTo(width / 2f - y * far, height / 2f + x * far)
+        lineTo(width / 2f + y * far, height / 2f - x * far)
+        lineTo(width / 2f + (y + x) * far, height / 2f + (y - x) * far)
+        lineTo(width / 2f + (x - y) * far, height / 2f + (y + x) * far)
+        close()
+    }
+    val view = Path().apply { addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW) }
+    return half.apply { op(view, Path.Op.INTERSECT) }
 }

@@ -12,7 +12,11 @@ internal data class SweepEntry(
     val stampMs: Long,
     val photos: Int,
     val result: File?,
-)
+    val full: File?,
+) {
+    /** The full-resolution rebuild when one exists, otherwise the live preview picture. */
+    val picture: File? get() = full ?: result
+}
 
 /** Stored sweeps from oldest to newest. A sweep without a finished picture is listed too, so nothing is hidden. */
 internal fun loadSweeps(filesDir: File): List<SweepEntry> {
@@ -26,6 +30,7 @@ internal fun loadSweeps(filesDir: File): List<SweepEntry> {
                 stampMs = dir.name.toLongOrNull() ?: 0L,
                 photos = files.count { it.isFile && PhotoName.matches(it.name) },
                 result = File(dir, "result.jpg").takeIf { it.isFile },
+                full = File(dir, "result-full.jpg").takeIf { it.isFile },
             )
         }
         .sortedBy { it.stampMs }

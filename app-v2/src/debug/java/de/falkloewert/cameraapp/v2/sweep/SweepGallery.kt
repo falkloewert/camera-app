@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -31,6 +32,7 @@ internal class SweepGallery(
 
     private val density = activity.resources.displayMetrics.density
     private val workers = Executors.newSingleThreadExecutor()
+    private val rebuildWorker = Executors.newSingleThreadExecutor()
     private val list = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(4), dp(12), dp(16))
@@ -53,6 +55,11 @@ internal class SweepGallery(
         visibility = View.GONE
     }
     private val detailView = SweepView(activity)
+    private val fullButton = Button(activity).apply {
+        text = "Full res"
+        textSize = 14f
+        setOnClickListener { rebuildCurrent() }
+    }
     private val listPanel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(bar("Sweeps", count, "Back") { back() })
@@ -60,13 +67,16 @@ internal class SweepGallery(
     }
     private val detailPanel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        addView(bar("", detailTitle, "Gallery") { showList() })
+        addView(bar("", detailTitle, "Gallery", fullButton) { showList() })
         addView(detailNotice)
         addView(detailView, LinearLayout.LayoutParams(-1, 0, 1f))
     }
     private var entries = emptyList<SweepEntry>()
     private var showingDetail = false
     private var token = 0
+    private var currentNumber = 0
+    private var currentEntry: SweepEntry? = null
+    private var rebuilding = false
 
     init {
         // The sweep activity draws behind the status bar; keep the top bar clear of it.
@@ -111,6 +121,7 @@ internal class SweepGallery(
 
     fun dispose() {
         workers.shutdownNow()
+        rebuildWorker.shutdownNow()
     }
 
     private fun showList() {
@@ -148,7 +159,7 @@ internal class SweepGallery(
             textSize = 15f
         }
         val photos = TextView(activity).apply {
-            text = sweepPhotos(entry.photos)
+            text = sweepPhotos(entry.photos) + if (entry.full != null) " · full res" else ""
             setTextColor(Color.rgb(180, 180, 180))
             textSize = 14f
             setPadding(0, dp(4), 0, 0)
@@ -159,7 +170,7 @@ internal class SweepGallery(
         }
         val box = FrameLayout(activity).apply {
             addView(picture, FrameLayout.LayoutParams(-1, -1))
-            val result = entry.result
+            val result = entry.picture
             if (result == null) {
                 addView(TextView(activity).apply {
                     text = "No finished\npicture"
@@ -190,25 +201,91 @@ internal class SweepGallery(
     private fun showDetail(number: Int, entry: SweepEntry) {
         token++
         showingDetail = true
+        currentNumber = number
+        currentEntry = entry
         detailView.result = null
         detailNotice.visibility = View.GONE
-        detailTitle.text = String.format(Locale.US, "#%02d · %s · %s", number, sweepTime(entry.stampMs), sweepPhotos(entry.photos))
+        detailTitle.text = String.format(
+            Locale.US, "#%02d · %s · %s%s",
+            number, sweepTime(entry.stampMs), sweepPhotos(entry.photos), if (entry.full != null) " · full res" else "",
+        )
+        fullButton.isEnabled = !rebuilding
         listPanel.visibility = View.GONE
         detailPanel.visibility = View.VISIBLE
-        val result = entry.result
+        val result = entry.picture
         if (result == null) {
             detailNotice.text = "No finished picture yet.\nThe photos are still stored in the app."
             detailNotice.visibility = View.VISIBLE
             return
         }
         val wanted = token
-        load(result, 4096) { bitmap ->
+        load(result, 8192) { bitmap ->
             if (wanted != token || !showingDetail) return@load
             if (bitmap == null) {
                 detailNotice.text = "Could not open the picture."
                 detailNotice.visibility = View.VISIBLE
             } else {
                 detailView.result = bitmap
+            }
+        }
+    }
+
+    private fun rebuildCurrent() {
+        if (rebuilding) return
+        val entry = currentEntry ?: return
+        val number = currentNumber
+        val wanted = token
+        rebuilding = true
+        fullButton.isEnabled = false
+        detailView.result = null
+        detailNotice.text = "Rebuilding full resolution…"
+        detailNotice.visibility = View.VISIBLE
+        rebuildWorker.execute {
+            val made = try {
+                val full = SweepFull.rebuild(entry.dir) { done, total ->
+                    activity.runOnUiThread {
+                        if (wanted == token && showingDetail && rebuilding) {
+                            detailNotice.text = "Rebuilding full resolution… $done/$total"
+                        }
+                    }
+                }
+                val target = File(entry.dir, "result-full.jpg")
+                val tmp = File(entry.dir, "result-full.tmp.jpg")
+                tmp.outputStream().use { out -> full.compress(Bitmap.CompressFormat.JPEG, 95, out) }
+                if (!tmp.renameTo(target)) {
+                    target.delete()
+                    if (!tmp.renameTo(target)) {
+                        tmp.delete()
+                        error("Could not save full resolution")
+                    }
+                }
+                full
+            } catch (e: Exception) {
+                Log.w("Sweep", "full resolution rebuild failed", e)
+                null
+            } catch (e: OutOfMemoryError) {
+                Log.w("Sweep", "full resolution rebuild ran out of memory", e)
+                null
+            }
+            activity.runOnUiThread {
+                rebuilding = false
+                fullButton.isEnabled = true
+                if (wanted != token || !showingDetail) {
+                    made?.recycle()
+                    return@runOnUiThread
+                }
+                if (made == null) {
+                    detailNotice.text = "Full resolution failed"
+                    detailNotice.visibility = View.VISIBLE
+                } else {
+                    detailNotice.visibility = View.GONE
+                    detailView.result = made
+                    detailTitle.text = String.format(
+                        Locale.US, "#%02d · %s · %s · full res",
+                        number, sweepTime(entry.stampMs), sweepPhotos(entry.photos),
+                    )
+                    currentEntry = entry.copy(full = File(entry.dir, "result-full.jpg"))
+                }
             }
         }
     }
@@ -228,7 +305,7 @@ internal class SweepGallery(
         }
     }
 
-    private fun bar(title: String, info: TextView, backLabel: String, onBack: () -> Unit): View =
+    private fun bar(title: String, info: TextView, backLabel: String, extra: View? = null, onBack: () -> Unit): View =
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -249,6 +326,7 @@ internal class SweepGallery(
                 marginStart = dp(8)
                 gravity = Gravity.END
             })
+            if (extra != null) addView(extra, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         }
 
     private fun dp(value: Int) = (value * density + 0.5f).toInt()

@@ -17,6 +17,7 @@ class SweepStoreTest {
         File(older, "0001.jpg").writeText("a")
         File(older, "0002.jpg").writeText("b")
         File(older, "result.jpg").writeText("r")
+        File(older, "result-full.jpg").writeText("f")
         val newer = File(files, "sweeps/2000").also { it.mkdirs() }
         File(newer, "0001.jpg").writeText("a")
         File(files, "sweeps/not-a-sweep").mkdirs()
@@ -27,8 +28,12 @@ class SweepStoreTest {
         assertEquals(listOf(1000L, 2000L), got.map { it.stampMs })
         assertEquals(2, got[0].photos)
         assertTrue(got[0].result != null)
+        assertTrue(got[0].full != null)
+        assertTrue(got[0].picture == got[0].full)
         assertEquals(1, got[1].photos)
         assertNull(got[1].result)
+        assertNull(got[1].full)
+        assertNull(got[1].picture)
     }
 
     @Test fun `empty storage gives no entries`() {
