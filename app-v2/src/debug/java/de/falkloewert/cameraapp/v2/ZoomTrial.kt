@@ -157,7 +157,7 @@ private fun TrialScreen(spec: TrialCameraSpec, rotation: Float, exit: () -> Unit
                 camera.shoot(rotation.toInt())
                 if (camera.busy) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            enabled = camera.ready && !camera.busy,
+            enabled = camera.operational && !camera.busy,
             modifier = Modifier.testTag("ZOOM_TRIAL_SHUTTER"),
         )
     }

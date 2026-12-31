@@ -38,11 +38,21 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
         private set
     var ready by mutableStateOf(false)
         private set
+    var operational by mutableStateOf(false)
+        private set
     var busy by mutableStateOf(false)
         private set
     var message by mutableIntStateOf(R.string.zoom_trial_opening)
         private set
     var overviewError by mutableIntStateOf(0)
+        private set
+    var taps by mutableIntStateOf(0)
+        private set
+    var saves by mutableIntStateOf(0)
+        private set
+    var dropped by mutableIntStateOf(0)
+        private set
+    var errors by mutableIntStateOf(0)
         private set
 
     private val handler = Handler(Looper.getMainLooper())
@@ -66,12 +76,16 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     private var cornerPrimed = false
     private var lastMain = 0L
     private var problem = 0
+    private var lastPreview: TotalCaptureResult? = null
+    private var shotPressed = 0L
+    private var shotStarted = 0L
 
     private fun guarded(block: () -> Unit) {
         if (closed) return
         try {
             block()
         } catch (e: Exception) {
+            errors++
             Log.w("ZoomTrial", "Camera command failed", e)
             fail()
         }
@@ -145,6 +159,8 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
                 lastMain = now()
                 lastCorner = lastMain
                 repeatPreview()
+                operational = true
+                Log.i("ZoomTrial", "session ready zoom=${zoom.ratio}")
                 watch()
             }
         }
@@ -168,6 +184,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
 
     private fun stopOverview(reason: Int) {
         if (zoom.stopped || closed || leaving) return
+        Log.i("ZoomTrial", "stop overview reason=$reason busy=$busy awaiting=$awaitingImage heat=${power.currentThermalStatus}")
         overviewError = reason
         live = false
         zoom = zoom.stopOverview()
@@ -257,6 +274,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
             }
             if (request.tag != generation) return
             lastMain = now()
+            lastPreview = result
             val ns = result[Result.SENSOR_EXPOSURE_TIME]
             val iso = result[Result.SENSOR_SENSITIVITY]
             val settled = exposure.settled(lastMain, ns, iso)
@@ -273,47 +291,84 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
                 Log.d("ZoomTrial", "zoom=${result[Result.CONTROL_ZOOM_RATIO]} focus=${result[Result.CONTROL_AF_STATE]} " +
                     "ae=$ae steady=$settled time=$ns iso=$iso ready=$ready")
             }
-            message = when {
-                problem != 0 -> problem
-                ready -> 0
-                !result.focused() -> R.string.zoom_trial_focus
-                else -> R.string.zoom_trial_exposure
-            }
+            message = if (problem != 0) problem else 0
         }
     }
 
     fun shoot(rotation: Int) = guarded {
-        val s = session ?: return@guarded
-        if (busy || leaving || !ready || now() - lastReady > 300) return@guarded
+        taps++
+        val s = session
+        if (closed || leaving || s == null || !operational) {
+            dropped++
+            Log.i("ZoomTrial", "shot #$taps dropped: not operational session=${s != null} operational=$operational closed=$closed leaving=$leaving")
+            return@guarded
+        }
+        if (busy || awaitingImage) {
+            dropped++
+            Log.i("ZoomTrial", "shot #$taps dropped: busy busy=$busy awaiting=$awaitingImage")
+            return@guarded
+        }
         problem = 0
         busy = true
         awaitingImage = true
+        shotPressed = now()
+        shotStarted = 0
+        val preview = lastPreview
+        Log.i("ZoomTrial", "shot #$taps accepted zoom=${zoom.ratio} ready=$ready age=${now() - lastReady} " +
+            "af=${preview?.get(Result.CONTROL_AF_STATE)} ae=${preview?.get(Result.CONTROL_AE_STATE)} " +
+            "iso=${preview?.get(Result.SENSOR_SENSITIVITY)} ns=${preview?.get(Result.SENSOR_EXPOSURE_TIME)}")
         val photo = request(checkNotNull(reader).surface, zoom.ratio, still = true).apply {
             set(Q.JPEG_QUALITY, 100.toByte())
             set(Q.JPEG_ORIENTATION, (spec.orientation - rotation + 360) % 360)
         }.build()
         s.capture(photo, object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(s: CameraCaptureSession, q: Q, result: TotalCaptureResult) {
+                Log.i("ZoomTrial", "shot #$taps completed after ${now() - shotPressed} ms " +
+                    "start=${if (shotStarted > 0) shotStarted - shotPressed else -1} " +
+                    "zoom=${result[Result.CONTROL_ZOOM_RATIO]} af=${result[Result.CONTROL_AF_STATE]} ae=${result[Result.CONTROL_AE_STATE]}")
                 if (!result.focused()) problem = R.string.zoom_trial_focus_warning
             }
+            override fun onCaptureStarted(s: CameraCaptureSession, q: Q, timestamp: Long, frameNumber: Long) {
+                shotStarted = now()
+                Log.i("ZoomTrial", "shot #$taps started after ${shotStarted - shotPressed} ms")
+            }
             override fun onCaptureFailed(s: CameraCaptureSession, q: Q, failure: CaptureFailure) {
-                if (!failure.wasImageCaptured()) fail(R.string.zoom_trial_shot_error)
+                if (!failure.wasImageCaptured()) {
+                    errors++
+                    Log.i("ZoomTrial", "shot #$taps failed reason=${failure.reason} wasImageCaptured=false")
+                    fail(R.string.zoom_trial_shot_error)
+                } else {
+                    Log.i("ZoomTrial", "shot #$taps failed reason=${failure.reason} wasImageCaptured=true")
+                }
             }
         }, handler)
         handler.postDelayed(timeout, 6000)
     }
 
-    private val timeout = Runnable { if (awaitingImage) fail(R.string.zoom_trial_shot_error) }
+    private val timeout = Runnable {
+        if (awaitingImage) {
+            errors++
+            Log.i("ZoomTrial", "shot #$taps timeout taps=$taps saves=$saves drops=$dropped errors=$errors")
+            fail(R.string.zoom_trial_shot_error)
+        }
+    }
 
     private fun save(bytes: ByteArray) {
         awaitingImage = false
         handler.removeCallbacks(timeout)
+        val shot = taps
+        val pressed = shotPressed
         // Outlive the screen when the phone is locked during a write.
         CoroutineScope(Dispatchers.Main).launch {
             val saved = withContext(Dispatchers.IO) { runCatching { context.saveTrialPhoto(bytes) } }
             if (saved.isFailure) {
+                errors++
                 problem = R.string.zoom_trial_save_error
+                Log.i("ZoomTrial", "shot #$shot save failed: ${saved.exceptionOrNull()} taps=$taps saves=$saves drops=$dropped errors=$errors")
                 android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                saves++
+                Log.i("ZoomTrial", "shot #$shot saved after ${now() - pressed} ms bytes=${bytes.size} taps=$taps saves=$saves drops=$dropped errors=$errors")
             }
             busy = false
             if (focusPoint != null && !leaving) {
@@ -330,14 +385,17 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
 
     private fun fail(reason: Int = R.string.zoom_trial_unavailable) {
         if (closed) return
+        Log.i("ZoomTrial", "camera fail reason=$reason taps=$taps saves=$saves drops=$dropped errors=$errors")
         message = reason
         busy = false
+        awaitingImage = false
         release()
     }
 
     private fun release() {
         if (closed) return
         closed = true
+        operational = false
         ready = false
         live = false
         handler.removeCallbacks(timeout)
