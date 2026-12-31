@@ -35,6 +35,7 @@ import androidx.test.rule.GrantPermissionRule
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import org.junit.Assume.assumeTrue
@@ -285,7 +286,8 @@ class ZoomFollowupTest {
                                 if (variant == 'D') s.setRepeatingRequest(mainReq, previewCb, worker)
                                 else s.setRepeatingBurst(listOf(mainReq, mainReq, mainReq, overReq), previewCb, worker)
                             }
-                            val orientation = manager.getCameraCharacteristics(info.logical)[C.SENSOR_ORIENTATION]
+                            val orientation = requireNotNull(
+                                manager.getCameraCharacteristics(info.logical)[C.SENSOR_ORIENTATION])
                             setVariant('D')
                             waitFor(5000, "first preview") { lastMain.get() != null }
                             var completed = 0
@@ -382,7 +384,7 @@ class ZoomFollowupTest {
                         try {
                             val lastMain = AtomicReference<TotalCaptureResult?>(null)
                             val lastOver = AtomicReference<TotalCaptureResult?>(null)
-                            val failures = AtomicReference(0)
+                            val failures = AtomicInteger(0)
                             val previewCb = object : CameraCaptureSession.CaptureCallback() {
                                 override fun onCaptureCompleted(s: CameraCaptureSession, q: Q, r: TotalCaptureResult) {
                                     if (q.tag == "overview") lastOver.set(r) else lastMain.set(r)
@@ -610,7 +612,8 @@ class ZoomFollowupTest {
                             startLoad()
                             waitFor(5000, "first heat preview") { lastMain.get() != null }
                             Thread.sleep(700)
-                            val orientation = manager.getCameraCharacteristics(info.logical)[C.SENSOR_ORIENTATION]
+                            val orientation = requireNotNull(
+                                manager.getCameraCharacteristics(info.logical)[C.SENSOR_ORIENTATION])
                             val begin = now()
                             var lastMainCount = screen.frames
                             var lastCornerCount = cornerTimes().size
