@@ -24,10 +24,11 @@ internal fun smoothSweep(source: Bitmap, level: Int, angleDeg: Float): Bitmap {
         2 -> 5
         else -> 9
     }
-    val w = source.width
-    val h = source.height
+    val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+    val w = readable.width
+    val h = readable.height
     val src = IntArray(w * h)
-    source.getPixels(src, 0, w, 0, 0, w, h)
+    readable.getPixels(src, 0, w, 0, 0, w, h)
     val out = IntArray(w * h)
     val rad = Math.toRadians(angleDeg.toDouble())
     val dx = cos(rad)
