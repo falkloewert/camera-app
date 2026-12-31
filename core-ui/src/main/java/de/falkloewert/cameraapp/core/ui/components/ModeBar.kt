@@ -92,8 +92,8 @@ object ModeBarDefaults {
     )
 }
 
-/** Between two labels, whatever their length. Tighter than Google Camera, so that the mode after a long name still shows. */
-private val LabelGap = 26.dp
+/** Between two labels, whatever their length. A little tighter than Google Camera, so that the mode after a long name still shows. */
+private val LabelGap = 36.dp
 
 /** Where the strip fades out at both ends. */
 private val EdgeFade = 24.dp
@@ -101,10 +101,13 @@ private val EdgeFade = 24.dp
 /** Per second. A quicker release goes on to the next mode in its direction. */
 private val FLING = 400.dp
 
-/** Middles of the labels on one strip with the same [gap] between all of them. */
-internal fun modeLabelCenters(widths: List<Int>, gap: Float): List<Float> {
+/**
+ * Middles of the labels on one strip with the same [gap] between all of them. The eye skips a small raised sign at the
+ * end of a label: the gap already starts [tails] before that end.
+ */
+internal fun modeLabelCenters(widths: List<Int>, gap: Float, tails: List<Int> = widths.map { 0 }): List<Float> {
     var left = 0f
-    return widths.map { width -> (left + width / 2f).also { left += width + gap } }
+    return widths.mapIndexed { i, width -> (left + width / 2f).also { left += width + gap - tails[i] } }
 }
 
 /** [values] of the modes read at a [position] between two of them. */
@@ -153,7 +156,12 @@ fun ModeBar(
         modes.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width }
     }
     val pillWidths = remember(widths) { widths.map(Int::toFloat) }
-    val centers = remember(widths, gap) { modeLabelCenters(widths, gap) }
+    val centers = remember(widths, gap) {
+        val tails = modes.mapIndexed { i, mode ->
+            if (mode.label.endsWith('°')) widths[i] - measurer.measure(mode.label.dropLast(1), labelStyle, maxLines = 1).size.width else 0
+        }
+        modeLabelCenters(widths, gap, tails)
+    }
     val canChoose = enabled && modes.size > 1
     val locked = modes.indexOfFirst { it.lockReason != null }
     SideEffect {
