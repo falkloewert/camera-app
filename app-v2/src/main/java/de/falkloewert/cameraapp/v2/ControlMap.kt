@@ -30,7 +30,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
 
     val guided get() = this == PANORAMA || this == SPHERE
 
-    /** The entry of the mode bar this mode belongs to: one „Pano & 360°“ for both guided series (#335). */
+    /** The entry of the mode bar this mode belongs to: one „Pano/360°“ for both guided series (#335). */
     val barMode get() = if (this == SPHERE) PANORAMA else this
 
     companion object {
@@ -69,7 +69,7 @@ enum class Control(val label: String, val place: Place) {
     LEVEL("Wasserwaage", Place.VIEWFINDER),
     PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
-    /** What „Pano & 360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
+    /** What „Pano/360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
     PANO_PILL("Pano-Pille", Place.DOCK_RIGHT),
     PANO_KIND("Panorama oder 360°", Place.PRO_PANEL),
     /** The „?“ opening Info & Hilfe (#138): general things, not camera settings; in every mode, gone while busy like the rail. */
@@ -224,7 +224,7 @@ object ControlMap {
             ),
             locked = setOf(Control.NIGHT),
         ),
-        // Two kinds of one mode „Pano & 360°“ in the bar (#335), chosen in the sheet; two entries because the controls differ.
+        // Two kinds of one mode „Pano/360°“ in the bar (#335), chosen in the sheet; two entries because the controls differ.
         // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
         ModeEntry(
             ScreenMode.PANORAMA, "Panorama", CaptureWorld.PHOTO,
