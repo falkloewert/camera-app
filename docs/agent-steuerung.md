@@ -2,6 +2,8 @@
 
 Coding-Agenten steuern die App per adb und lesen ihren Zustand als JSON, statt jeden Schritt per Tippen, `uiautomator dump` und Screenshot zu machen. Die Befehle rufen dieselben Funktionen wie die Knöpfe auf und gehen nur, wenn der Knopf gerade da ist.
 
+**Am Pixel nur über die `agent-adb`-Hülle:** `scripts/kamera` und alle adb-Befehle laufen nur innerhalb einer Sitzung (`agent-adb start "<Zweck>"` … `agent-adb end "<Satz>"`). Rohes `adb`, ein anderes adb-Binary oder ein eigener adb-Server (`adb -P <port>`, z. B. 5038) sind tabu: sie umgehen Warteschlange, Blase und Pause/Stopp der App und kollidieren mit anderen Agenten. Meldet ein Befehl Exit 4 „screen held by …“, hilft `agent-adb wait` (Bash-Timeout 600000 ms).
+
 ## Freischalten
 
 **Dev-App (`de.falkloewert.cameraapp.v2.debug`): ab Werk an** (#188). Entwickler-Bereich und Schalter sind nach der Installation an, kein Freischalten nötig. Hat jemand den Schalter ausgemacht oder den Bereich ausgeblendet, bleibt das gespeichert, bis zur nächsten Neuinstallation.
