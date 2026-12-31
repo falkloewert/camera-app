@@ -154,10 +154,12 @@ private fun TrialScreen(spec: TrialCameraSpec, rotation: Float, exit: () -> Unit
         ShutterButton(
             if (camera.busy) ShutterButtonState.PhotoCapturing else ShutterButtonState.PhotoIdle,
             onClick = {
+                val before = camera.dropped
                 camera.shoot(rotation.toInt())
-                if (camera.busy) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (camera.dropped == before) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            enabled = camera.operational && !camera.busy,
+            // Tap counting: a tap while the previous shot is still saving must reach shoot() and be counted.
+            enabled = camera.operational,
             modifier = Modifier.testTag("ZOOM_TRIAL_SHUTTER"),
         )
     }
