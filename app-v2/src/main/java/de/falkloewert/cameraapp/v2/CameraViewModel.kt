@@ -469,7 +469,7 @@ class CameraViewModel(
         )
     }
 
-    /** Panorama or 360° in the sheet of „Pano & 360°“ (#335); kept until the process ends. */
+    /** Panorama or 360° in the sheet of „Pano/360°“ (#335); kept until the process ends. */
     fun chooseGuided(kind: ScreenMode) {
         local.update { it.copy(guidedKind = kind) }
         selectMode(kind)

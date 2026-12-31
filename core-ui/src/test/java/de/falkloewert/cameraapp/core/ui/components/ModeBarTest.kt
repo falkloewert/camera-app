@@ -14,6 +14,13 @@ class ModeBarTest {
     }
 
     @Test
+    fun aRaisedSignAtTheEndDoesNotWidenTheGapAfterIt() {
+        val moved = modeLabelCenters(widths, 42f, tails = listOf(0, 0, 9, 0))
+        assertEquals(centers.take(3), moved.take(3))
+        assertEquals(centers[3] - 9f, moved[3], 0.001f)
+    }
+
+    @Test
     fun valuesBetweenTwoModesAreContinuousAndStopAtTheEnds() {
         val values = listOf(64f, 112f, 80f)
         assertEquals(76f, modeValueAt(values, 0.25f), 0f)

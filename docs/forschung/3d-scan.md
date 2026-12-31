@@ -373,3 +373,25 @@ Geprüft an zwei echten Scans (150 und 300 Fotos, jedes achte Foto zurückgehalt
 
 - **Sichtprüfung abseits der Fotostellen (65 cm seitlich, ±26° gekippt, 110° FOV, nur Splats):** Große farbige Wolken und Schleier verschwinden sichtbar; weder auf zurückgehaltenen Fotos noch an Wänden oder Decken entstehen neue Löcher.
 - **Grenzen:** Wolken, die von mindestens einem Foto frei gesehen werden, bleiben. Ein einzelner dichter Schwebesplat kann im 64×36-Raster eine Wand dahinter verdecken, falls sie in keinem anderen Foto frei liegt. Bereits entwickelte Scans bleiben unverändert, bis sie neu entwickelt werden.
+
+### Die Web-Ansicht läuft am Pixel in einer WebView (31.12., #463)
+
+Dieselbe Seite wie am PC (`viewer.html`), Dateien lokal über `shouldInterceptRequest`, WebView 159. Verglichen mit `SplatRenderer`, beide im Vollbild, 8 s dieselbe Drehung (0,5 rad/s) mit kleiner Seitwärtsbewegung.
+
+| Pixel 9 Pro, Raum mit 300 Fotos | Light (250.000 Splats) | Maximum (1 Mio. Splats) |
+|---|---:|---:|
+| **Web-Ansicht**, Mesh und Splats, 793 × 1600 | 119 Bilder/s | 32 Bilder/s |
+| Web-Ansicht, Mesh und Splats, 545 × 1100 | 120 | 44 |
+| Web-Ansicht, nur Splats, 793 × 1600 / 545 × 1100 | 112 / 119 | 25 / 36 |
+| Web-Ansicht, nur Mesh | 120 | 120 |
+| **Eigener Betrachter**, nur Splats, beim Bewegen 0,55-fache Auflösung | 120 | 39 |
+| Laden: Web mit Mesh / eigener ohne Mesh | 2,5 s / 3,6 s | 3,1 s / 11,4 s |
+| Dateien: Web (Splats + Mesh) / eigener (PLY) | 14 MB / 59 MB | 44 MB / 236 MB |
+| Speicher (PSS, Spitze): Web / eigener | 692 / 287 MB | 975 / 647 MB |
+
+- **Entscheidung: ein Betrachter für beide.** Bei vergleichbarer Pixelzahl ist die Web-Ansicht so schnell wie der eigene Betrachter und bringt Mesh und Ebenen schon mit. Für Maximum beim Bewegen auf rund 1100 Pixel Kantenlänge gehen und im Stand scharf nachzeichnen, wie es der eigene heute macht.
+- **Mesh kostet nichts, es spart:** Es verdeckt Splats dahinter, mit Mesh ist die Ansicht schneller als ohne.
+- **Preis ist der Speicher**, 330 bis 400 MB mehr. Am Pixel mit 16 GB unkritisch, auf schwächeren Geräten offen.
+- Die Web-Ansicht zeigt einen größeren Blickwinkel als die eigene und zeichnet dafür eher mehr. Der Vergleich ist also nicht zu ihren Gunsten.
+- **Nicht gemessen:** Bedienung mit dem Finger, langes Drehen bis das Handy warm wird (Akku 32 bis 36 °C, keine Drosselung), andere Geräte.
+- Messaufbau: Branch `spike/463-webview`, `ViewerSpeedTest`. Er braucht eine `viewer.html` mit eingebauter Kamerafahrt und ist deshalb nicht im `master`.

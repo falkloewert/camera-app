@@ -12,6 +12,8 @@ internal class ScanReport {
     var pans = 0
     var steps = 0
     var firstPointMs = -1L
+    var firstPhotoMs = -1L
+    var surfaceLitMs = -1L
 
     fun sample(type: CoverageMap.Sample) {
         when (type) {
@@ -29,7 +31,7 @@ internal class ScanReport {
         "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
         "maxSeen=${survey.maxSeen} maxMeasured=${survey.maxMeasured}",
         "tracked=$tracked untracked=$untracked noDepth=$missingDepth repeatedDepth=$repeatedDepth stationary=$stationary",
-        "panSamples=$pans stepSamples=$steps",
+        "panSamples=$pans stepSamples=$steps firstPhotoMs=$firstPhotoMs surfaceLitMs=$surfaceLitMs",
     ).joinToString("\n", postfix = "\n")
 
     companion object {
