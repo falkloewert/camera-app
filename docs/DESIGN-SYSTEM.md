@@ -211,75 +211,75 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
-**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Panorama und 360° sind in der Moduswahl ein Eintrag, „Pano/360°“ (#335). Was davon läuft, steht rechts im Dock in der **Pano-Pille** (`PANO_PILL`, Form und Farben der Nacht-Pille, Symbol und Wort). Ein Tipp öffnet das Regler-Blatt mit zwei Kacheln, „Panorama“ und „360°“ (`PANO_KIND`); ein Tipp darauf wechselt sofort, das Blatt bleibt offen und schließt wie in Foto (Griff, Tipp auf leere Fläche, Zurück). Beim Auslösen gehen Pille und Blatt. Die Wahl bleibt, bis die App beendet wird; danach wieder Panorama. In der Kopfzeile steht nichts davon (Falk 2026-12-24). Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Links liegt das Vorschaubild, rechts der Kamerawechsel (auch per Doppeltipp auf den Sucher), bei 360° bleibt der Platz leer (fertige Kugeln zeigt die Galerie, Falk 2026-12-25). Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Nach dem ersten Bild stehen beim Panorama zwei Zielpunkte bereit (links/rechts oder oben/unten), einer an jedem Ende des Aufgenommenen. Der entferntere ist blass. Ein getroffener Punkt ist Signalgelb `#FEE75C`. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Das Zusammenfügen zeigt ein Ring über dem Vorschaubild, überall wo es steht, und eine Benachrichtigung mit „Anhalten“. Ein liegengebliebenes Panorama bietet die Hinweiskarte mit „Nochmal“ und „Verwerfen“ an.
+**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Panorama, 360° und Sweep sind in der Moduswahl ein Eintrag, „Pano/360°“ (#335). Was davon läuft, steht rechts im Dock in der **Pano-Pille** (`PANO_PILL`, Form und Farben der Nacht-Pille, Symbol und Wort). Ein Tipp öffnet das Regler-Blatt mit den Kacheln „Panorama“, „360°“ und „Sweep“ (`PANO_KIND`); ein Tipp darauf wechselt sofort, das Blatt bleibt offen und schließt wie in Foto (Griff, Tipp auf leere Fläche, Zurück). Beim Auslösen gehen Pille und Blatt. Die Wahl bleibt, bis die App beendet wird; danach wieder Panorama. In der Kopfzeile steht nichts davon (Falk 2026-12-24). Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Links liegt das Vorschaubild, rechts der Kamerawechsel (auch per Doppeltipp auf den Sucher), bei 360° bleibt der Platz leer (fertige Kugeln zeigt die Galerie, Falk 2026-12-25). Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Nach dem ersten Bild stehen beim Panorama zwei Zielpunkte bereit (links/rechts oder oben/unten), einer an jedem Ende des Aufgenommenen. Der entferntere ist blass. Ein getroffener Punkt ist Signalgelb `#FEE75C`. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Das Zusammenfügen zeigt ein Ring über dem Vorschaubild, überall wo es steht, und eine Benachrichtigung mit „Anhalten“. Ein liegengebliebenes Panorama bietet die Hinweiskarte mit „Nochmal“ und „Verwerfen“ an.
 
 **Zeitlupe im Selfie-Video (#387)** bleibt grau an ihrem Platz, wenn nur die Rückkamera Zeitlupe kann. Tippen erklärt das, Wischen überspringt den Eintrag. Es zählt die Kamera im Hauptbild. Beim Wechsel aus Zeitlupe zur Frontkamera ohne Zeitlupe läuft wie bisher Video. Ohne Zeitlupe auf beiden Seiten entfällt der Eintrag.
 
 <!-- control-map:start -->
-| Bedienelement | Ort | Astro (Foto) `ASTRO` | Nacht (Foto) `NIGHT` | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | 3D scan (Foto) `SCAN` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3D-Abdeckung `SCAN_COVERAGE` | Sucher | – | – | – | – | – | – | ✓ | – | – | – | – |
-| Computer koppeln `SCAN_COMPUTER` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | – | – |
-| Ziel und Fortschritt `GUIDE` | Sucher | – | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| Wasserwaage `LEVEL` | Sucher | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
-| Feste Linsenstufen `PANO_LENS` | über dem Auslöser | – | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| Serie abbrechen `PANO_CANCEL` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| Pano-Pille `PANO_PILL` | Dock rechts | – | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| Panorama oder 360° `PANO_KIND` | Regler-Blatt | – | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Stärke-Pille `SPEED_PILL` | Dock rechts | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
-| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | – | – | ✓ | – | – | – | – | ✓ | – | – | ✓ |
-| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Zoom-Pille mit Rad `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Regler öffnen `PRO` | Dock rechts | – | – | ✓ | – | – | – | – | – | – | – | – |
-| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Weißabgleich `PRO_WARMTH` | Regler-Blatt | grau | grau | ✓ | – | – | – | – | – | – | – | – |
-| Fokus `PRO_FOCUS` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – |
-| ISO `PRO_ISO` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – |
-| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – |
-| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Maßband `PRO_RULER` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
-| Geschwindigkeit `PRO_SPEED` | Regler-Blatt | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
-| Geschwindigkeit-Stufen `SPEED_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
-| Aufnahmedauer `PRO_RECORD_TIME` | Regler-Blatt | – | – | – | – | – | – | – | – | – | – | ✓ |
-| Videolänge `PRO_CLIP_LENGTH` | Regler-Blatt | – | – | – | – | – | – | – | – | – | – | ✓ |
-| Längen-Stufen mit Rad `LENGTH_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | – | – | ✓ |
-| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
-| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | ✓ | – | ✓ |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | – | ✓ |
-| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Licht `LIGHT` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | – | – | ✓ | grau | – | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Timer `TIMER` | Leiste, aufgeklappt | – | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
-| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
-| Foto-Auflösung `PHOTO_RESOLUTION` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – | – |
-| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | – | ✓ | – | – |
+| Bedienelement | Ort | Astro (Foto) `ASTRO` | Nacht (Foto) `NIGHT` | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | Sweep (Foto) `SWEEP` | 3D scan (Foto) `SCAN` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3D-Abdeckung `SCAN_COVERAGE` | Sucher | – | – | – | – | – | – | – | ✓ | – | – | – | – |
+| Computer koppeln `SCAN_COMPUTER` | Einstellungs-Blatt | – | – | – | – | – | – | – | ✓ | – | – | – | – |
+| Ziel und Fortschritt `GUIDE` | Sucher | – | – | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
+| Wasserwaage `LEVEL` | Sucher | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Feste Linsenstufen `PANO_LENS` | über dem Auslöser | – | – | – | – | ✓ | ✓ | – | – | – | – | – | – |
+| Serie abbrechen `PANO_CANCEL` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
+| Pano-Pille `PANO_PILL` | Dock rechts | – | – | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
+| Panorama, 360° oder Sweep `PANO_KIND` | Regler-Blatt | – | – | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
+| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Stärke-Pille `SPEED_PILL` | Dock rechts | – | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | – | – | ✓ | – | – | – | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Zoom-Pille mit Rad `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | – | – | ✓ | – | – | – | – | – | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | grau | grau | ✓ | – | – | – | – | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – | – |
+| Geschwindigkeit `PRO_SPEED` | Regler-Blatt | – | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
+| Geschwindigkeit-Stufen `SPEED_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | – | – | ✓ | ✓ |
+| Aufnahmedauer `PRO_RECORD_TIME` | Regler-Blatt | – | – | – | – | – | – | – | – | – | – | – | ✓ |
+| Videolänge `PRO_CLIP_LENGTH` | Regler-Blatt | – | – | – | – | – | – | – | – | – | – | – | ✓ |
+| Längen-Stufen mit Rad `LENGTH_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | – | – | – | ✓ |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | – | ✓ | ✓ | ✓ | – | ✓ |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | – | ✓ |
+| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Licht `LIGHT` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | – | – | ✓ | grau | – | – | – | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Timer `TIMER` | Leiste, aufgeklappt | – | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | – | – |
+| Foto-Auflösung `PHOTO_RESOLUTION` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | – | – | ✓ | – | – | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | – | – | ✓ | – | – |
 
 | Filmchen-Editor | Ort | Sichtbar |
-|---|---|---|
-| Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |
-| Tempo-Bereich `EDITOR_SPEED_RANGE` | Filmstreifen statt Zeitleiste | Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl | – |
+| Tempo-Bereich `EDITOR_SPEED_RANGE` | Filmstreifen statt Zeitleiste | Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist | – |
 
 | Galerie-Betrachter | Ort | Sichtbar |
-|---|---|---|
-| Voriges Bild `PREVIOUS_FRAME` | Links neben dem Zeitschieber | Videos im Betrachter |
-| Nächstes Bild `NEXT_FRAME` | Rechts neben dem Zeitschieber | Videos im Betrachter |
-| Zeitlupen-Bereich `SLO_RANGE` | Über der Zeitleiste | Eigene Zeitlupe außerhalb von Projekten und Papierkorb |
-| Original teilen `SLO_SHARE_ORIGINAL` | ⋮ | Bei eigener Zeitlupe mit eingestelltem Bereich |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Voriges Bild `PREVIOUS_FRAME` | Links neben dem Zeitschieber | Videos im Betrachter | – |
+| Nächstes Bild `NEXT_FRAME` | Rechts neben dem Zeitschieber | Videos im Betrachter | – |
+| Zeitlupen-Bereich `SLO_RANGE` | Über der Zeitleiste | Eigene Zeitlupe außerhalb von Projekten und Papierkorb | – |
+| Original teilen `SLO_SHARE_ORIGINAL` | ⋮ | Bei eigener Zeitlupe mit eingestelltem Bereich | – |
 <!-- control-map:end -->
 
 Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal berechnet, wechseln Bild und Knopf im selben Moment, auch beim Abspielen und ohne Lücke im Ton (#291). Solange das Bild berechnet wird, läuft ein Ladering um das Symbol und einer mitten auf dem Video (Original bleibt sichtbar und spielbar). Beim Einschalten steht 5 s ein Schild unten auf dem Video: dauert etwas, Rand wird leicht beschnitten, und nur bei Clips über 1080p, dass der Film 1080p bekommt. Kein Schild, wenn das Bild schon fertig ist, keine Rückfrage, kein Hinweis im Export-Blatt (Falk 2026-12-23).

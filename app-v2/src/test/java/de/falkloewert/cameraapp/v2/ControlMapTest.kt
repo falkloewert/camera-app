@@ -24,7 +24,7 @@ class ControlMapTest {
     @Test
     fun theModeBarKeepsFalksOrder() {
         assertEquals(
-            listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO, ScreenMode.PANORAMA, ScreenMode.SPHERE, ScreenMode.SCAN),
+            listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO, ScreenMode.PANORAMA, ScreenMode.SPHERE, ScreenMode.SWEEP, ScreenMode.SCAN),
             ControlMap.modes(CaptureWorld.PHOTO),
         )
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), ControlMap.modes(CaptureWorld.VIDEO))
@@ -55,16 +55,16 @@ class ControlMapTest {
         val standard = all.filterNot { it.guided || it == ScreenMode.SCAN }
         assertEquals(listOf(ScreenMode.SCAN), modesWith(Control.SCAN_COMPUTER))
         assertEquals(listOf(ScreenMode.SCAN), modesWith(Control.SCAN_COVERAGE))
-        val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE)
-        assertEquals(guided, modesWith(Control.GUIDE))
+        val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE, ScreenMode.SWEEP)
+        assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), modesWith(Control.GUIDE))
         assertEquals(all - ScreenMode.SCAN, modesWith(Control.LEVEL))
         assertEquals(guided, modesWith(Control.PANO_CANCEL))
-        assertEquals(guided, modesWith(Control.PANO_LENS))
-        // One entry of the bar (#335): both kinds show which one runs and offer the other.
+        assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), modesWith(Control.PANO_LENS))
+        // One entry of the bar (#335): all kinds show which one runs and offer the others.
         assertEquals(guided, modesWith(Control.PANO_PILL))
         assertEquals(guided, modesWith(Control.PANO_KIND))
         assertEquals(standard, modesWith(Control.ZOOM))
-        assertEquals(all - ScreenMode.SPHERE - ScreenMode.SCAN, modesWith(Control.LENS_SWITCH))
+        assertEquals(all - ScreenMode.SPHERE - ScreenMode.SWEEP - ScreenMode.SCAN, modesWith(Control.LENS_SWITCH))
         for (mode in guided) assertEquals(setOf(Control.LIGHT, Control.DUAL), ControlMap.entry(mode).locked)
         val nightAlways = standard - ScreenMode.NIGHT - ScreenMode.ASTRO
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))

@@ -66,6 +66,8 @@ class CapturesTest {
         fun photo(name: String) = Capture("u", photo = true, takenMs = 0, durationMs = 0, name = name)
         assertTrue(photo("FK_SPHERE_20261224_101500.jpg").sphere)
         assertTrue(photo("FK_PANO_20261224_101500.jpg").panorama)
+        assertTrue(photo("FK_SWEEP_20261224_101500.jpg").fromCamera)
+        assertFalse(photo("FK_SWEEP_20261224_101500.jpg").run { sphere || panorama })
         assertTrue(photo("FK_PANO_20261224_101500.jpg").fromCamera)
         assertFalse(photo("FK_IMG_20261224_101500.jpg").run { sphere || panorama })
     }

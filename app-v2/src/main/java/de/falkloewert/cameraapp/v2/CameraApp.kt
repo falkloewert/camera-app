@@ -66,6 +66,7 @@ import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
 import de.falkloewert.cameraapp.scan.rememberScans
+import de.falkloewert.cameraapp.v2.sweep.SweepQueue
 import kotlinx.coroutines.launch
 
 /**
@@ -95,6 +96,10 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
         panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
+    }
+    val sweepWork by SweepQueue.work.collectAsStateWithLifecycle()
+    LaunchedEffect(sweepWork.finished) {
+        sweepWork.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
     }
     val sphere by viewModel.sphere.collectAsStateWithLifecycle()
     sphere?.let { uri ->

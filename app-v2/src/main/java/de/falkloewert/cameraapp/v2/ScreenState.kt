@@ -346,7 +346,7 @@ internal fun CameraScreenState.toward(series: ScreenMode, lens: CameraCapability
         series = series,
         barMode = series.barMode,
         world = CaptureWorld.PHOTO,
-        zoomChips = seriesZoomChips(lens),
+        zoomChips = if (series == ScreenMode.SWEEP) emptyList() else seriesZoomChips(lens),
         rail = RailState(locked = RailLock(series, locks, light)),
         adjustmentBadge = null,
         showFilmchen = false,
@@ -385,6 +385,7 @@ internal data class LocalState(
     val hasLightSensor: Boolean = true,
     val scanAvailable: Boolean = false,
     val hasRotationVector: Boolean = false,
+    val sweepAvailable: Boolean = false,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
     /** Astro flow before the exposure (#224): waiting for rest or counting down; IDLE once the engine captures. */
@@ -431,6 +432,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         if (local.hasRotationVector && !engine.dual && engine.captureFolder == null) {
             if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
             if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
+            if (local.sweepAvailable && caps.forFacing(LensFacing.BACK) != null) add(ScreenMode.SWEEP)
         }
         if (local.scanAvailable && engine.lens == LensFacing.BACK && !engine.dual && engine.captureFolder == null &&
             caps.forFacing(LensFacing.BACK) != null
@@ -801,6 +803,7 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
     ScreenMode.PANORAMA -> "panorama"
     ScreenMode.SPHERE -> "sphere"
+    ScreenMode.SWEEP -> "sweep"
     ScreenMode.SCAN -> "scan"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION

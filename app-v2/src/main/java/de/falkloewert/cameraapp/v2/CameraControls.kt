@@ -71,7 +71,7 @@ internal fun cameraModeItems(modes: List<ScreenMode>, rearOnly: Boolean = false)
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
-                ScreenMode.PANORAMA, ScreenMode.SPHERE -> pano
+                ScreenMode.PANORAMA, ScreenMode.SPHERE, ScreenMode.SWEEP -> pano
                 ScreenMode.SCAN -> scan
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion

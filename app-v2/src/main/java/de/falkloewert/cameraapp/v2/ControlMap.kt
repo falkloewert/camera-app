@@ -21,6 +21,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     ASTRO(CaptureMode.PHOTO, astro = true),
     PANORAMA(CaptureMode.PHOTO),
     SPHERE(CaptureMode.PHOTO),
+    SWEEP(CaptureMode.PHOTO),
     SCAN(CaptureMode.PHOTO),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
@@ -28,10 +29,10 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     TIME_LAPSE(CaptureMode.TIME_LAPSE),
     ;
 
-    val guided get() = this == PANORAMA || this == SPHERE
+    val guided get() = this == PANORAMA || this == SPHERE || this == SWEEP
 
     /** The entry of the mode bar this mode belongs to: one „Pano/360°“ for both guided series (#335). */
-    val barMode get() = if (this == SPHERE) PANORAMA else this
+    val barMode get() = if (this == SPHERE || this == SWEEP) PANORAMA else this
 
     companion object {
         fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
@@ -71,7 +72,7 @@ enum class Control(val label: String, val place: Place) {
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
     /** What „Pano/360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
     PANO_PILL("Pano-Pille", Place.DOCK_RIGHT),
-    PANO_KIND("Panorama oder 360°", Place.PRO_PANEL),
+    PANO_KIND("Panorama, 360° oder Sweep", Place.PRO_PANEL),
     /** The „?“ opening Info & Hilfe (#138): general things, not camera settings; in every mode, gone while busy like the rail. */
     HELP("Info & Hilfe", Place.STATUS_BAND),
     /** Mode glyph and current speed right of the Foto/Video switch (#265): a tap opens the sheet on [PRO_SPEED]. */
@@ -234,6 +235,12 @@ object ControlMap {
         ModeEntry(
             ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
             setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+        ),
+        // Free sweep (#268): same place in the bar and sheet as Panorama/360°, own fixed back-camera session.
+        ModeEntry(
+            ScreenMode.SWEEP, "Sweep", CaptureWorld.PHOTO,
+            setOf(Control.GUIDE, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         ModeEntry(
