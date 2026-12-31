@@ -270,7 +270,7 @@ mod tests {
         let old = format!(
             r#"{{"variants":[{{"preset":"FULL","room_bytes":7,"mesh_bytes":3}}],"stamp":"{stamp}","device_name":"Pixel","photos":1,"photo_bytes":5,"room_bytes":7,"mesh_bytes":3,"cover":null,"runs":[]}}"#
         );
-        fs::write(old_dir.join(LEGACY_METADATA_FILE), old).unwrap();
+        fs::write(old_dir.join(LEGACY_METADATA_FILE), &old).unwrap();
 
         let store = crate::scans::ScanStore::new(&root).unwrap();
         let scan = store.get(stamp).expect("migrated metadata reads");
