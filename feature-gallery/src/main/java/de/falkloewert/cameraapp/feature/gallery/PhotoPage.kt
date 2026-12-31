@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -26,6 +28,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -47,6 +51,7 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -66,10 +71,13 @@ internal fun PhotoPage(
     onZoomed: (Boolean) -> Unit,
     onHdr: (Boolean) -> Unit,
     smoothLevel: Int = 0,
+    blendLevel: Int = 0,
+    sweepDir: String? = null,
 ) {
     val context = LocalContext.current
     val resolver = context.contentResolver
-    val enhancing = capture.uri in LocalEnhancing.current
+    val enhancingProgress = LocalEnhancing.current[capture.uri]
+    val enhancing = enhancingProgress != null
     val zoom = remember(capture.uri) { ZoomState() }
     val scope = rememberCoroutineScope()
     val tap by rememberUpdatedState(onTap)
@@ -111,13 +119,18 @@ internal fun PhotoPage(
         val reader = remember(capture.uri) { DetailReader(resolver, capture.uri.toUri()) }
         DisposableEffect(reader) { onDispose(reader::close) }
         var detail by remember(photo) { mutableStateOf<Detail?>(null) }
-        val angle = remember(capture.uri) { sweepAngle(context, capture.name) }
-        val smoothed by produceState<Bitmap?>(null, photo, smoothLevel, capture.uri) {
-            value = if (smoothLevel <= 0) null else withContext(Dispatchers.Default) { smoothSweep(photo.bitmap, smoothLevel, angle) }
+        val meta = remember(capture.uri, capture.name) { sweepMeta(context, capture.name) }
+        val variant by produceState<Bitmap?>(null, photo, smoothLevel, blendLevel, capture.uri) {
+            value = when {
+                blendLevel > 0 && sweepDir != null ->
+                    withContext(Dispatchers.Default) { sweepBlend(context, capture.name, sweepDir, blendLevel, photo.bitmap.width, photo.bitmap.height) }
+                smoothLevel > 0 -> withContext(Dispatchers.Default) { smoothSweep(photo.bitmap, smoothLevel, meta.angle) }
+                else -> null
+            }
         }
-        LaunchedEffect(reader, photo, smoothLevel) {
+        LaunchedEffect(reader, photo, smoothLevel, blendLevel) {
             snapshotFlow { zoom.area to zoom.zoom }.collectLatest { (area, now) ->
-                if (smoothLevel > 0) {
+                if (smoothLevel > 0 || blendLevel > 0) {
                     detail = null
                     return@collectLatest
                 }
@@ -133,7 +146,8 @@ internal fun PhotoPage(
             }
         }
 
-        val shownBitmap = smoothed?.takeIf { smoothLevel > 0 } ?: photo.bitmap
+        val computing = (smoothLevel > 0 || blendLevel > 0) && variant == null
+        val shownBitmap = variant?.takeIf { smoothLevel > 0 || blendLevel > 0 } ?: photo.bitmap
         val whole = remember(shownBitmap) { shownBitmap.asImageBitmap() }
         val part = detail
         val sharp = remember(part) { part?.bitmap?.asImageBitmap() }
@@ -151,9 +165,18 @@ internal fun PhotoPage(
                 draw(sharp, Rect(at, Size(part.region.width * pixel, part.region.height * pixel)))
             }
         }
-        if (enhancing) {
+        if (enhancing || computing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CircularProgressIndicator()
+                    if (enhancing) {
+                        Text(
+                            "${((enhancingProgress ?: 0f) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
         }
     }

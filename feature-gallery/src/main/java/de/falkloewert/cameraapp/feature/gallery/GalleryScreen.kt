@@ -65,7 +65,7 @@ fun GalleryScreen(
     scansTab: Boolean = false,
     scans: (@Composable () -> Unit)? = null,
     onScansTab: () -> Unit = {},
-    enhancing: Set<String> = emptySet(),
+    enhancing: Map<String, Float> = emptyMap(),
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
@@ -319,7 +319,7 @@ fun GalleryScreen(
 }
 
 /** Entries whose full picture is still being built; the gallery shows a spinner over the preview. */
-internal val LocalEnhancing = staticCompositionLocalOf<Set<String>> { emptySet() }
+internal val LocalEnhancing = staticCompositionLocalOf<Map<String, Float>> { emptyMap() }
 
 /** Without those the media store no longer lists: should one come back, it shows. */
 private fun Set<String>.stillIn(captures: List<Capture>): Set<String> = if (isEmpty()) this else captures.mapNotNullTo(HashSet()) { it.uri.takeIf(::contains) }

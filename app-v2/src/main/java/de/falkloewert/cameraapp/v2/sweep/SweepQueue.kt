@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Process
 import android.provider.MediaStore
+import de.falkloewert.cameraapp.feature.gallery.SweepFull
 import de.falkloewert.cameraapp.feature.panorama.publishImage
 import de.falkloewert.cameraapp.feature.panorama.replaceImage
 import de.falkloewert.cameraapp.v2.cameraMedia
@@ -30,7 +31,7 @@ import org.json.JSONObject
 data class FinishedSweep(val uri: String, val taken: Long)
 
 /** [pending]: gallery entries showing their fast preview while the full picture is built. */
-data class SweepWork(val finished: FinishedSweep? = null, val pending: Set<String> = emptySet())
+data class SweepWork(val finished: FinishedSweep? = null, val pending: Map<String, Float> = emptyMap())
 
 /**
  * Saves a finished sweep in the gallery at once (the live preview) and upgrades the same entry to the full picture from
@@ -77,11 +78,11 @@ object SweepQueue {
         return Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
     }
 
-    private fun writeSidecar(context: Context, displayName: String?, angle: Float) {
+    private fun writeSidecar(context: Context, displayName: String?, angle: Float, dir: File) {
         if (displayName == null) return
         runCatching {
             val meta = File(context.filesDir, "sweep-meta").also { it.mkdirs() }
-            File(meta, displayName).writeText(angle.toString())
+            File(meta, displayName).writeText(JSONObject().put("angle", angle).put("dir", dir.absolutePath).toString())
         }
     }
 
@@ -107,8 +108,8 @@ object SweepQueue {
                     val published = publishImage(context, context.cameraMedia, Instant.ofEpochMilli(taken), "SWEEP", preview)
                     uri = published.toString()
                     job.put("uri", uri)
-                    writeSidecar(context, displayName(context, published), sweepAngle(dir))
-                    _work.update { it.copy(pending = it.pending + uri, finished = FinishedSweep(uri, taken)) }
+                    writeSidecar(context, displayName(context, published), sweepAngle(dir), dir)
+                    _work.update { it.copy(pending = it.pending + (uri to 0f), finished = FinishedSweep(uri, taken)) }
                 } catch (e: Exception) {
                     android.util.Log.w("Sweep", "Sweep preview save failed", e)
                     if (attempts >= 2) File(dir, "job.json").delete()
@@ -124,9 +125,11 @@ object SweepQueue {
                 clean(context, dir)
                 continue
             }
-            _work.update { it.copy(pending = it.pending + active) }
+            _work.update { it.copy(pending = it.pending + (active to 0f)) }
             try {
-                val full = SweepFull.rebuild(dir)
+                val full = SweepFull.rebuild(dir) { done, total ->
+                    _work.update { it.copy(pending = it.pending + (active to done.toFloat() / total.coerceAtLeast(1))) }
+                }
                 val output = File(dir, "full.jpg")
                 output.outputStream().use { out -> full.compress(Bitmap.CompressFormat.JPEG, 95, out) }
                 full.recycle()

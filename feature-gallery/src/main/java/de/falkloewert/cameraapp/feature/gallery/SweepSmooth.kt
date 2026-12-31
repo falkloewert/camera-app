@@ -3,15 +3,23 @@ package de.falkloewert.cameraapp.feature.gallery
 import android.content.Context
 import android.graphics.Bitmap
 import java.io.File
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Sweep direction in the result image, written next to the app storage when a sweep is saved. */
-internal fun sweepAngle(context: Context, displayName: String): Float = runCatching {
-    File(context.filesDir, "sweep-meta/$displayName").readText().trim().toFloat()
-}.getOrDefault(0f)
+/** Direction and kept raw folder of a saved sweep; only newer captures have a folder for neighbor blending. */
+internal data class SweepMeta(val angle: Float, val dir: String?)
+
+internal fun sweepMeta(context: Context, displayName: String): SweepMeta {
+    val text = runCatching { File(context.filesDir, "sweep-meta/$displayName").readText().trim() }.getOrNull() ?: return SweepMeta(0f, null)
+    runCatching {
+        val json = JSONObject(text)
+        return SweepMeta(json.optDouble("angle", 0.0).toFloat(), json.optString("dir").takeIf { it.isNotEmpty() })
+    }
+    return SweepMeta(text.toFloatOrNull() ?: 0f, null)
+}
 
 /**
  * Smooths the stripes of a sweep along its motion direction. [level] 1..3 widens the averaging window; 0 returns the

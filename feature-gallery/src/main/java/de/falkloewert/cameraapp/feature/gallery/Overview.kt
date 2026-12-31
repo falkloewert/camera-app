@@ -78,6 +78,7 @@ import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.TAP_MS
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * The gallery's page with its two tabs: the [captures] and the [filmchen], which bring their own list. While there is a
@@ -305,7 +306,8 @@ private fun Tile(
     onSelect: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    val enhancing = capture.uri in LocalEnhancing.current
+    val enhancingProgress = LocalEnhancing.current[capture.uri]
+    val enhancing = enhancingProgress != null
     val picture by produceState(if (enhancing) tiles.cached(capture.uri) else null, capture.uri, enhancing) {
         if (!enhancing) tiles.invalidate(capture.uri)
         if (value == null) value = tiles.load(capture.uri.toUri())
@@ -345,7 +347,14 @@ private fun Tile(
         }
         if (enhancing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text(
+                        "${((enhancingProgress ?: 0f) * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
             }
         }
         if (marked) SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp).graphicsLayer { alpha = marks.value })
