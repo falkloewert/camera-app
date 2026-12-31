@@ -643,6 +643,7 @@ class ZoomFollowupTest {
                             var lastCornerCount = cornerTimes().size
                             var shotDone = false
                             var overviewStopped = false
+                            var extraStopped = false
                             while (now() - begin < ms) {
                                 Thread.sleep(1000)
                                 val elapsed = now() - begin
@@ -652,6 +653,12 @@ class ZoomFollowupTest {
                                     "mainTotal=$mainCount cornerTotal=$cornerCount ${thermalText()}")
                                 lastMainCount = mainCount
                                 lastCornerCount = cornerCount
+                                if (mode != "D" && !extraStopped &&
+                                    power.currentThermalStatus >= PowerManager.THERMAL_STATUS_LIGHT) {
+                                    extraStopped = true
+                                    log("heat stopExtraLoad t=$elapsed ${thermalText()}")
+                                    runCatching { s.setRepeatingRequest(mainReq, previewCb, worker) }
+                                }
                                 if (shotAt >= 0 && !shotDone && elapsed >= shotAt) {
                                     shotDone = true
                                     try {
@@ -670,7 +677,8 @@ class ZoomFollowupTest {
                                     }
                                 }
                             }
-                            log("heat summary mode=$mode ms=${now() - begin} shotDone=$shotDone overviewStopped=$overviewStopped ${thermalText()}")
+                            log("heat summary mode=$mode ms=${now() - begin} shotDone=$shotDone overviewStopped=$overviewStopped " +
+                                "extraStopped=$extraStopped ${thermalText()}")
                             s.close()
                             closedSession = true
                         } finally {
