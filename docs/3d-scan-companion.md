@@ -100,7 +100,7 @@ Sie lauscht nur auf `127.0.0.1` und hat bewusst keine Anmeldung, damit die Adres
 Beim ersten Start übernimmt `scan-companion` vorhandene Daten selbst; die alten Namen sind nur noch klar markierte Lesepfade:
 
 - `~/.config/room-companion` wird zu `~/.config/scan-companion`, `~/.local/share/room-companion` zu `~/.local/share/scan-companion`. Fehlt das neue Verzeichnis, wird das alte umbenannt; gibt es beide, wandern fehlende Dateien hinüber, ohne neuere zu überschreiben.
-- `rooms/` wird zu `scans/`, `room.json` zu `scan.json` und `room.ply` zu `scan.ply`, je Scan und Stufe. Vorhandene Scans bleiben nutzbar.
+- `rooms/` wird zu `scans/`, `room.json` zu `scan.json` und `room.ply` zu `scan.ply`, je Scan und Stufe. Alte JSON-Felder wie `room_bytes` werden beim Lesen akzeptiert; vorhandene Scans bleiben nutzbar.
 - `ROOM_COMPANION_DIR`, `ROOM_COMPANION_NAME` und `ROOM_DEVELOP_WORKER` werden gelesen, solange die neuen Variablen `SCAN_COMPANION_DIR`, `SCAN_COMPANION_NAME` und `SCAN_DEVELOP_WORKER` fehlen.
 - Alte API- und Viewer-Pfade `/v1/rooms/…`, `/rooms/…`, `/room/…` und `/api/rooms/…` werden auf die neuen `/v1/scans/…`, `/scans/…`, `/scan/…` und `/api/scans/…` abgebildet; alte Lesezeichen und eine noch nicht aktualisierte App funktionieren weiter.
 - Auf dem Handy bleiben Dateien und Aufnahmeordner mit Präfix `Room-`, alte `roomscan://`-Kopplungslinks und alte PLY-Header (`Room scan …`) lesbar. Neu geschrieben werden `Scan-`, `scan3d://` und `3D scan …`.
