@@ -9,7 +9,8 @@ import java.nio.ByteOrder
 /** The colored point cloud of a scan. Version two files from an earlier experiment carry more after the points, which is skipped. */
 internal object PointCloudFile {
     private const val PREFIX = "ply\nformat binary_little_endian 1.0\ncomment 3D scan v"
-    private const val LEGACY_PREFIX = "ply\nformat binary_little_endian 1.0\ncomment Room scan v"
+    // Legacy compatibility read path (#468/#472): older point clouds used "comment Room scan v".
+    private const val LEGACY_COMMENT = "comment Room scan v"
     private const val VERTEX = " metres Y-up\nelement vertex "
     private val HEADER_LINES = PREFIX.replace("\ncomment ", "\n").lines().dropLast(1) +
         listOf(
@@ -51,7 +52,7 @@ internal object PointCloudFile {
         val comment = line()
         val rest = when {
             comment.startsWith("comment 3D scan v") -> comment.removePrefix("comment 3D scan v")
-            comment.startsWith("comment Room scan v") -> comment.removePrefix("comment Room scan v")
+            comment.startsWith(LEGACY_COMMENT) -> comment.removePrefix(LEGACY_COMMENT)
             else -> error("Not a scan point cloud")
         }
         require(rest.firstOrNull() in listOf('1', '2'))

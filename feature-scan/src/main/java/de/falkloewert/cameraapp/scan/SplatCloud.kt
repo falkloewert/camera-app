@@ -72,6 +72,7 @@ internal class SplatCloud(
                         require(words[1] == "float")
                         names += words[2]
                     }
+                    // Legacy compatibility read path (#468/#472): older files wrote "Room scan start".
                     "comment" -> if (words.drop(1).take(3) in listOf(
                         listOf("3D", "scan", "start"),
                         listOf("Room", "scan", "start"),

@@ -97,10 +97,10 @@ class SplatRendererTest {
         }
     }
 
-    /** Opt-in: draws files/room.ply on this device, leaves a picture and logs the time per frame. */
-    @Test fun drawRoomWhenRequested() {
+    /** Opt-in: draws files/scan.ply on this device, leaves a picture and logs the time per frame. */
+    @Test fun drawScanWhenRequested() {
         val arguments = InstrumentationRegistry.getArguments()
-        if (arguments.getString("drawRoom") != "true") return
+        if (arguments.getString("drawScan") != "true") return
         // The emulator draws in software and needs seconds per frame: -e frames 1
         val frames = arguments.getString("frames")?.toInt() ?: 40
         val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
@@ -121,7 +121,7 @@ class SplatRendererTest {
                     val rgba = picture[(height - 1 - i / width) * width + i % width]
                     (rgba ushr 8) or 0xff000000.toInt()
                 }
-                File(files, "room-$side.jpg").outputStream().use {
+                File(files, "scan-$side.jpg").outputStream().use {
                     Bitmap.createBitmap(rows, width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
                 }
                 for (quick in listOf(false, true)) {

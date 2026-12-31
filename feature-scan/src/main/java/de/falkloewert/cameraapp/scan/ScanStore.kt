@@ -22,6 +22,8 @@ internal data class SavedScan(
 
 private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT)
 private val STAMP_TEXT = Regex("\\d{8}-\\d{6}-\\d{3}")
+// Legacy compatibility read path (#468/#472): older files and captures use the "Room-" prefix.
+// New files are always written with the "Scan-" prefix.
 private val FILE_NAME = Regex("(?:Scan|Room)-(${STAMP_TEXT.pattern})(?:(-3d)(?:-(FULL|MEDIUM|MAXIMUM))?)?\\.ply")
 
 /** The gallery indexes private files only. Share grants access to one finished PLY at a time. */
@@ -46,6 +48,7 @@ internal class ScanStore(private val files: File) {
     }
 
     private fun results(stamp: String) = folder.listFiles().orEmpty().filter {
+        // Legacy compatibility read path (#468/#472): also find results saved as "Room-<stamp>-3d".
         it.name.startsWith("Scan-$stamp-3d") || it.name.startsWith("Room-$stamp-3d")
     }
 
@@ -69,6 +72,7 @@ internal class ScanStore(private val files: File) {
         File(files, "captures").listFiles().orEmpty().forEach { dir ->
             val stamp = when {
                 dir.name.startsWith("Scan-") -> dir.name.removePrefix("Scan-")
+                // Legacy compatibility read path (#468/#472): older capture folders use "Room-".
                 dir.name.startsWith("Room-") -> dir.name.removePrefix("Room-")
                 else -> ""
             }
@@ -108,7 +112,10 @@ internal class ScanStore(private val files: File) {
     companion object {
         fun newStamp(): String = LocalDateTime.now().format(STAMP)
 
-        /** Finds the capture folder of a scan, also one saved under the older "Room-" prefix. */
+        /**
+         * Finds the capture folder of a scan. Legacy compatibility read path (#468/#472): also finds
+         * one saved under the older "Room-" prefix.
+         */
         fun captureDir(files: File, stamp: String): File {
             val current = File(files, "captures/Scan-$stamp")
             if (current.exists()) return current

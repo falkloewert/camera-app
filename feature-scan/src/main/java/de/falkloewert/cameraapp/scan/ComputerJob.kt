@@ -1,6 +1,6 @@
 package de.falkloewert.cameraapp.scan
 
-/** Stage numbers and quality names exchanged with room-companion. */
+/** Stage numbers and quality names exchanged with scan-companion. */
 internal object ComputerStage {
     const val UPLOADING = 0
     const val ALIGNING = 1

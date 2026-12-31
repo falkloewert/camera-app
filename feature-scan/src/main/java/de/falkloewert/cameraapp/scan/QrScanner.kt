@@ -38,7 +38,7 @@ import com.google.zxing.common.HybridBinarizer
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 
 /**
- * Minimal CameraX + ZXing QR code scanner for pairing with `room-companion`,
+ * Minimal CameraX + ZXing QR code scanner for pairing with `scan-companion`,
  * paired with a full-URI paste fallback (`scan3d://pair?...`).
  */
 @Composable
