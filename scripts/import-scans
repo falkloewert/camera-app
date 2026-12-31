@@ -31,6 +31,7 @@ def source(command):
 def inventory():
     raw = shell(source("test ! -d captures || find captures -type f -exec sha256sum {} +"))
     if legacy:
+        # Legacy compatibility read path (#445/#468): the old app kept finished scans in Downloads/Room scans.
         results = shell("cd '/sdcard/Download/Room scans' && sha256sum Room-*.ply")
         results = re.sub(r"  Room-", "  scans/Room-", results)
     else:

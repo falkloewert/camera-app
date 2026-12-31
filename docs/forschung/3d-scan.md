@@ -84,7 +84,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Testdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
 | **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Abdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
 | **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Bestanden** (2026-12-29) |
-| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + Brush) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Bewegung im Scan. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Gebaut**, wartet auf Falks Abnahme (2026-12-29) |
+| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`scan-sfm` + Brush) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Bewegung im Scan. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Gebaut**, wartet auf Falks Abnahme (2026-12-29) |
 
 ### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
 
@@ -141,25 +141,25 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - **Schwenken vs. seitliche Bewegung:** Weiße Tiefenpunkte brauchen physikalisch seitlichen Versatz (Stereo-Baseline); die Stufe-2-Fotoaufnahme sammelt dagegen auch beim ruhigen Schwenken alle ~11° weiter. Im ersten Fehlversuch verlor ARCore an einer strukturlosen weißen Wand für ~11 s das Tracking (`untracked=336`).
 - **Systemlast beim GPU-Training (Falks Beobachtung):** Während Brush auf dem Pixel 9 Pro trainierte, ruckelte das Handy auch bei normaler Bedienung deutlich. Konsequenz für Stufe 4 / spätere App-UX (auch in Issue #411 vermerkt): Scans zuerst als Roh-Paket sichern und **„Entwickeln“** erst bewusst vom Nutzer auslösen lassen (mit Last-/Wärmehinweis), statt unbemerkt im Hintergrund zu trainieren.
 
-### Ergebnis Stufe 3: Eigener Rust-SfM-Kern `room-sfm` + Vorher/Nachher am Pixel 9 Pro (2026-12-29)
+### Ergebnis Stufe 3: Eigener Rust-SfM-Kern `scan-sfm` + Vorher/Nachher am Pixel 9 Pro (2026-12-29)
 
-**Umsetzung (`rust/room-sfm`, Apache-2.0, reines Rust, 1,9 MB `arm64-v8a`-Binary):**
+**Umsetzung (`rust/scan-sfm`, Apache-2.0, reines Rust, 1,9 MB `arm64-v8a`-Binary):**
 - Mehrskalige DoG-Keypoints + 128-dim RootSIFT-Deskriptoren (räumlich in 16×10 Zellen verteilt, parallel via `rayon`), Posen-geführte Paarwahl, gegenseitiger Lowe-Ratio-Test + 8-Punkt-RANSAC-Essential-Matrix, Union-Find-Tracks, lineare + Gauß-Newton-Triangulation (bis 45 m Reichweite für hohe Decken/Kirchen), zweistufiges **Schur-Komplement-Levenberg-Marquardt Bundle Adjustment** mit Huber-Loss und weichem ARCore-Metrik-/Schwerkraft-Prior.
 - Keine GPL/AGPL-Abhängigkeiten, kein OpenCV/Ceres/TFLite-Overhead; kompiliert für `arm64-v8a` in ~3–9 s.
 
 **Gemessenes direkt auf dem Pixel 9 Pro am selben 46-Foto-Realscan (Scan 2):**
-- **Laufzeit `room-sfm` nativ auf dem Pixel:** **5,14 s** (2,58 s Features für 15.425 Keypoints, 2,24 s Matching für 120 verifizierte Paare / 7.903 Inlier, 0,18 s Bundle Adjustment).
+- **Laufzeit `scan-sfm` nativ auf dem Pixel:** **5,14 s** (2,58 s Features für 15.425 Keypoints, 2,24 s Matching für 120 verifizierte Paare / 7.903 Inlier, 0,18 s Bundle Adjustment).
 - **Reprojektionsfehler (Kameraposen-Genauigkeit):** Vor BA (rohes ARCore) **Median 2,79 px / Mittel 4,24 px** → nach BA **Median 0,68 px / Mittel 0,78 px** (Sub-Pixel!).
 - **Gemessene ARCore-Drift korrigiert:** Position **Median 1,65 cm** (max. **8,15 cm**), Rotation **Median 0,42°** (max. **2,32°**).
 - **3D-Punkte:** 1.869 präzise SfM-Landmarks (max. Tiefe 5,49 m, davon 4 Punkte > 5 m; im Unit-Test mit 18-m-Gewölbe zuverlässig > 15 m trianguliert) + 4.971 mit-transformierte ARCore-Punkte = 6.840 Startpunkte.
 - **Direkter Brush-Vorher/Nachher-Vergleich am Pixel 9 Pro (identische Parameter: 960 px, 2.000 Schritte, 40 Train / 6 ungesehene Eval):**
   - **Stufe 2 (rohes ARCore):** 70.781 Splats, **SSIM 0,848**, PSNR 21,97 dB (518 s).
-  - **Stufe 3 (+5,14 s `room-sfm`):** 90.248 Splats, **SSIM 0,871 (+0,023!)**, PSNR 21,91 dB gesamt (507 s, Akku 37,5 °C → 38,4 °C).
+  - **Stufe 3 (+5,14 s `scan-sfm`):** 90.248 Splats, **SSIM 0,871 (+0,023!)**, PSNR 21,91 dB gesamt (507 s, Akku 37,5 °C → 38,4 °C).
   - **Per-Ansicht-PSNR auf den 6 ungesehenen Ansichten:** Strukturierte Ansichten sprangen um **+1,28 dB (auf 26,01 dB)**, **+1,75 dB** und **+1,90 dB** nach oben; visuell wurden feine Details, dünne Strukturen und Lichtpunkte scharf statt verwaschen. Auf 2 weitgehend strukturlosen, kaum überlappten Wand-/Deckenansichten fiel der PSNR leicht (-2,2 dB), was bestätigt, dass für makellose Vollräume 80–150 gut überlappte Fotos nötig sind.
 
-### Ergebnis Stufe 3.5: Qualitäts-Optimierung (`room-sfm` v3.5 + Brush High-Quality-Presets, 2026-12-29)
+### Ergebnis Stufe 3.5: Qualitäts-Optimierung (`scan-sfm` v3.5 + Brush High-Quality-Presets, 2026-12-29)
 
-**Erweiterungen an `rust/room-sfm` (3 Unit-Tests grün, `clippy -D warnings` ohne Befund):**
+**Erweiterungen an `rust/scan-sfm` (3 Unit-Tests grün, `clippy -D warnings` ohne Befund):**
 1. **Belichtungs- & Weißabgleich-Normalisierung (`exposure.rs`):** Misst 5×5-Patch-Helligkeiten im linearen Licht an allen verifizierten Feature-Matches und löst ein globales Log-Gain-System (Mittelwert 0, sanfte Highlight-Kompression ab 0,85, paralleler JPEG-Export Qualität 94). Auf dem realen 46-Foto-Scan glich dies reale Auto-Exposure-Sprünge um den Faktor **2,4×** (`gain` 0,65 bis 1,55) aus und entfernte die grauen Nebelwolken vor glatten weißen Wänden/Decken sichtbar.
 2. **Gemeinsame Brennweiten- & Linsenverzeichnungs-Optimierung (`ba.rs`, `io_fmt.rs`):** Pass 2 optimiert zusätzlich globale `(focal_scale, k1, k2)` mit sanftem Prior und exportiert `camera_model: "OPENCV"` direkt für Brush. Am Realscan: `focal = -0,31 %`, `k1 = +0,0255`, `k2 = -0,0368`; Reprojektionsfehler sank weiter auf **Median 0,67 px / Mittel 0,77 px** (1.872 Landmarks, 5.316 Beobachtungen, 6 Punkte > 5 m).
 
@@ -168,22 +168,22 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | Lauf | Parameter | Splats | PSNR (Eval) | SSIM (Eval) | PC-Zeit | Befund |
 |---|---|---:|---:|---:|---:|---|
 | Stufe 2 (Pixel) | Rohes ARCore, 960 px, 2.000 Schr., SH2 | 70.781 | 21,97 dB | 0,848 | (518 s Pixel) | Deutlich unscharf an Kanten/Details |
-| Stufe 3 (Pixel) | `room-sfm` (nur Posen), 960 px, 2.000 Schr., SH2 | 90.248 | 21,91 dB | 0,871 | (507 s Pixel) | Feine Details scharf, aber Nebel auf weißer Decke |
-| **3.5 A** | `room-sfm` v3.5 (Belichtung + `k1/k2`), 960 px, 2.000 Schr., SH2 | 90.787 | 21,22 dB | 0,870 | 17 s | Basis-Referenz für v3.5 |
-| **3.5 B (Sieger)** | `room-sfm` v3.5 + **`--render-mode mip`, 1280 px, 4.500 Schr., `growth-stop 3400`, max 250k Splats, SH3, `ssim-weight 0.25`** | ~250k (57 MB PLY) | **23,54 dB** | **0,897** | 29 s | **Klarer Sieger:** fotonahe Schärfe, sauber weiße Decke ohne Nebel, beste Generalisierung auf ungesehene Winkel |
-| **3.5 C** | `room-sfm` v3.5 + `mip`, 1600 px, 7.000 Schr., max 400k Splats, SH3 | 346.789 (79 MB PLY) | 21,55 dB | 0,892 | 59 s | Overfitting bei nur 40 Trainingsfotos (schlechter auf ungesehenen Winkeln als B) |
+| Stufe 3 (Pixel) | `scan-sfm` (nur Posen), 960 px, 2.000 Schr., SH2 | 90.248 | 21,91 dB | 0,871 | (507 s Pixel) | Feine Details scharf, aber Nebel auf weißer Decke |
+| **3.5 A** | `scan-sfm` v3.5 (Belichtung + `k1/k2`), 960 px, 2.000 Schr., SH2 | 90.787 | 21,22 dB | 0,870 | 17 s | Basis-Referenz für v3.5 |
+| **3.5 B (Sieger)** | `scan-sfm` v3.5 + **`--render-mode mip`, 1280 px, 4.500 Schr., `growth-stop 3400`, max 250k Splats, SH3, `ssim-weight 0.25`** | ~250k (57 MB PLY) | **23,54 dB** | **0,897** | 29 s | **Klarer Sieger:** fotonahe Schärfe, sauber weiße Decke ohne Nebel, beste Generalisierung auf ungesehene Winkel |
+| **3.5 C** | `scan-sfm` v3.5 + `mip`, 1600 px, 7.000 Schr., max 400k Splats, SH3 | 346.789 (79 MB PLY) | 21,55 dB | 0,892 | 59 s | Overfitting bei nur 40 Trainingsfotos (schlechter auf ungesehenen Winkeln als B) |
 
 **Empfohlene Standard-Einstellung („Sieger-Preset B“) für Stufe 4:**
-- Vorverarbeitung: `room-sfm` v3.5 (Belichtungs-Abgleich + Posen + `OPENCV` `k1, k2` + gemergte Start-Punktwolke).
+- Vorverarbeitung: `scan-sfm` v3.5 (Belichtungs-Abgleich + Posen + `OPENCV` `k1, k2` + gemergte Start-Punktwolke).
 - Brush-Parameter: `--render-mode mip --max-resolution 1280 --total-train-iters 4500 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --ssim-weight 0.25 --max-scene-batch-cache-size 512MiB`.
-- **Pixel-9-Pro-Kompatibilitätsprobe (2026-12-29):** `room-sfm` v3.5 lief nativ auf dem Pixel in **5,28 s** (inkl. parallelem JPEG-Belichtungs-Export); Brush mit Sieger-Preset B (`--render-mode mip`, `OPENCV`, `SH3`, 1280 px) lief im 100-Schritte-Smoke auf Mali-G715 fehlerfrei (37 s inkl. Shader-Kompilierung, Exit 0).
+- **Pixel-9-Pro-Kompatibilitätsprobe (2026-12-29):** `scan-sfm` v3.5 lief nativ auf dem Pixel in **5,28 s** (inkl. parallelem JPEG-Belichtungs-Export); Brush mit Sieger-Preset B (`--render-mode mip`, `OPENCV`, `SH3`, 1280 px) lief im 100-Schritte-Smoke auf Mali-G715 fehlerfrei (37 s inkl. Shader-Kompilierung, Exit 0).
 - Optionale Capture-Nachschärfung in Stufe 4: Abstand in `CaptureSet.kt` leicht enger (z. B. `0,11 m` / `8,5°` statt `0,14 m` / `11°`), damit ein 1-Minuten-Rundgang ~80–130 Fotos mit voller Überlappung liefert.
 - Produkt-Hinweis für Stufe 4: Immer in voller 1080p-Qualität roh aufnehmen (keine verwirrenden Qualitäts-Schalter in der Kamera); beim bewussten „Entwickeln“ in der Galerie standardmäßig das Sieger-Preset nutzen (mit Last-/Wärmehinweis; optional „Schnelle Vorschau“ ~1–2 Min zum Lücken-Check).
 
 ### Umsetzung Stufe 4: Entwickeln und 3D-Ansicht in der App (2026-12-29)
 
-**Native Bibliothek (`rust/room-develop`):**
-- Eine JNI-Bibliothek `libroom_develop.so` (nur `arm64-v8a`): `room-sfm`, dann Brush, dann Datei fertigstellen.
+**Native Bibliothek (`rust/scan-develop`):**
+- Eine JNI-Bibliothek `libscan_develop.so` (nur `arm64-v8a`): `scan-sfm`, dann Brush, dann Datei fertigstellen.
 - **Nicht über `brush-c`:** Dessen `TrainOptions` kennen weder `render-mode` noch `growth-stop-iter`, `max-splats`, SH-Grad oder `ssim-weight` und verschlucken Warnungen und Fehler. Preset B wäre damit nicht einstellbar. Deshalb ruft das Crate `brush-process` direkt mit denselben Optionen wie die Kommandozeile auf.
 - **Die zwei Build-Hinweise aus Stufe 1:** `rrfd` ist durch einen lokalen Platzhalter ersetzt (`[patch]` in `Cargo.toml`). `map_or_default` braucht keine Änderung mehr, weil `rust-toolchain.toml` Rust 1.100.0 festlegt, die Version aus Brushs eigener CI. `Cargo.lock` stammt von Brush, sonst passen die Vorabversionen von Burn nicht zusammen.
 - Gradle baut die Bibliothek auf dem PC mit (erstes Mal 3,5 min, danach Sekunden). In der GitHub-CI ist sie abgeschaltet, dort zeigt die App „This build cannot develop rooms“. Die APK wächst auf rund 90 MB.
@@ -196,7 +196,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 
 **3D-Ansicht (`SplatRenderer.kt`, OpenGL ES 3):**
 - Flache, gedrehte Ellipsen mit blickabhängigen Farben bis SH3, von hinten nach vorn gemischt, mit derselben Mip-Formel wie Brush im Training.
-- **Oben ist oben:** ARCore liefert Y nach oben (Schwerkraft). Brush schätzt die Achse aus den Fotos und liegt bei Hochkant falsch, deshalb schreibt `room-develop` `0 1 0` und den Startblick selbst in die Datei.
+- **Oben ist oben:** ARCore liefert Y nach oben (Schwerkraft). Brush schätzt die Achse aus den Fotos und liegt bei Hochkant falsch, deshalb schreibt `scan-develop` `0 1 0` und den Startblick selbst in die Datei.
 - **Stolperstein:** Lädt man SH-Werte als 32-Bit-Float in eine 16-Bit-Textur, bleiben sie im Emulator ohne Fehlermeldung null, der Scan wird grau. Jetzt rechnet die App selbst in Halb-Floats um.
 - Umsehen mit einem Finger, gehen mit Joystick, ↑/↓ für die Höhe, zwei Finger zum Ziehen, Reset. Solange sich das Bild bewegt, zeichnet die App gröber, im Stand wieder scharf.
 
@@ -209,7 +209,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | Quick preview (500 Schritte, 640 px, SH0) | 93 s, mit einmaliger GPU-Einrichtung | 27.628 | bis 36,4 °C | rund 2 MB (errechnet) |
 | Develop (Preset B, 4.500 Schritte) | 2.163 s (36 min), App im Hintergrund | 250.000 | 35,9 bis 38,4 °C | 59 MB |
 
-- `room-sfm` braucht davon 8,4 s und senkt den Reprojektionsfehler von 2,77 auf 0,67 px.
+- `scan-sfm` braucht davon 8,4 s und senkt den Reprojektionsfehler von 2,77 auf 0,67 px.
 - Tempo: anfangs rund 200 Schritte pro Minute, ab 250.000 Splats konstant 105. Kein Einbruch durch Wärme.
 - **Akku:** Das Kabel war während des Laufs 12,5 min abgezogen (21:48 bis 22:00 Uhr). In dieser Zeit sank die Ladung um rund 183 mAh, das sind etwa 880 mA im Schnitt. Hochgerechnet auf 36 min rund 530 mAh oder **etwa 12 %** des Akkus (4.290 mAh gelernte Kapazität), Display teils an. Die Schnellvorschau zog ohne Kabel rund 17 mAh, unter 1 %. Ein kompletter Lauf ohne Kabel ist nicht gemessen.
 - Dieselbe Rechnung dauert auf dem PC 29 s.
@@ -218,14 +218,14 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - 3D-Ansicht, 250.000 Splats, 900 × 1760, ohne Fenster gemessen, vier Blickrichtungen: 11 bis 53 ms pro Bild im Stand, **8 bis 20 ms in Bewegung**. Laden der Datei 2,7 s.
 - Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
 
-**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Motive größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Scan-Test“). Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
+**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Motive größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Scan-Test“). Die GitHub-CI prüft `scan-sfm` und `scan-companion`; `scan-develop` (Brush) baut sie nicht.
 
 ### Zweiter Scan & Blickwinkel-Messung (2026-12-30, Stand PR #412 `2ca9f13f2`)
 
 **Neuer Scan (`Scan-20261230-130137-240`, anderes Motiv als am 29.12., kein direkter Vergleich):**
 - **Aufnahme:** 36,5 s, **47 Fotos** (1920 × 1080, 15 durch schärfere ersetzt, 157 wegen Geschwindigkeit verworfen), 1.928 Punkte, Laufweg 3,34 m in kleinem Bewegungsfeld (0,53 × 0,51 × 0,56 m, max. 59 cm vom Start, 7 von 24 Richtungssektoren).
-- **Develop am Pixel 9 Pro (Preset B, 4.500 Schritte):** **2.281 s (38 min 1 s)**, **239.978 Splats**, 56,6 MB PLY, Akku-Temperatur ~37,2 °C (ohne Kabel). `room-sfm` lief 6,0 s (251 verifizierte Paare, 958 Landmarks, Reprojektionsfehler **4,35 → 0,80 px**, Posenkorrektur Median 1,42 cm, `k1 = +0,0222`).
-- **Speicherbedarf gemessen am Pixel:** Alltags-App `:app-v2` Release 29 MB; ARCore + Scan-UI + 3D-Viewer zusammen < 1 MB; allein der lokale Trainer `libroom_develop.so` braucht **58,5 MB im APK (113 MB entpackt)**.
+- **Develop am Pixel 9 Pro (Preset B, 4.500 Schritte):** **2.281 s (38 min 1 s)**, **239.978 Splats**, 56,6 MB PLY, Akku-Temperatur ~37,2 °C (ohne Kabel). `scan-sfm` lief 6,0 s (251 verifizierte Paare, 958 Landmarks, Reprojektionsfehler **4,35 → 0,80 px**, Posenkorrektur Median 1,42 cm, `k1 = +0,0222`).
+- **Speicherbedarf gemessen am Pixel:** Alltags-App `:app-v2` Release 29 MB; ARCore + Scan-UI + 3D-Viewer zusammen < 1 MB; allein der lokale Trainer `libscan_develop.so` braucht **58,5 MB im APK (113 MB entpackt)**.
 
 **Blickwinkel-Schwelle gegen Nebel (gemessen an allen drei gesicherten Scans und beiden fertigen 3D-Scans):**
 Für jeden Oberflächenpunkt (`points3d.ply`) wurden zwei Kennzahlen gegen die fertigen 3D-Splats im 20-cm-Umkreis verglichen: reine Fotozahl vs. **verschiedene Blickwinkel mit ≥ 8° Parallaxe** (Winkel zwischen den Sichtstrahlen Kamera → Punkt; reines Drehen auf der Stelle zählt immer als 1). Nebelanteil = Anteil aufgeblähter Splats (> 8 cm) an `(scharfe Splats < 4 cm mit Opazität > 0,2 + aufgeblähte Splats)`.
@@ -358,7 +358,7 @@ Falk sah in den vier Scans im Browser „Wolken“, bei „länger“ und „Max
 
 ### Wolken an Stellen ohne Fotos entfernen (#444, 30.12.)
 
-Fester Nachbearbeitungsschritt in `rust/room-develop` (`prune.rs`, nach Brush-Export). Jeder Splat mit `max(exp(scale)) > 20 cm` und `opacity > 0` (Deckkraft > 50 %) wird weggelassen, wenn sein Zentrum in keiner der ausgerichteten Kameras frei sichtbar ist (64×36-Tiefenkarte je Foto aus allen dichten Splats, Toleranz `1,1 × Tiefe + 15 cm`, Lochkamera ohne `k1/k2`, weil das Verzeichnungspolynom ab ~58°–67° umklappt).
+Fester Nachbearbeitungsschritt in `rust/scan-develop` (`prune.rs`, nach Brush-Export). Jeder Splat mit `max(exp(scale)) > 20 cm` und `opacity > 0` (Deckkraft > 50 %) wird weggelassen, wenn sein Zentrum in keiner der ausgerichteten Kameras frei sichtbar ist (64×36-Tiefenkarte je Foto aus allen dichten Splats, Toleranz `1,1 × Tiefe + 15 cm`, Lochkamera ohne `k1/k2`, weil das Verzeichnungspolynom ab ~58°–67° umklappt).
 
 Geprüft an zwei echten Scans (150 und 300 Fotos, jedes achte Foto zurückgehalten) in allen drei Stufen (640 × 360, nur Splats sowie Mesh aus den bereinigten Splats):
 

@@ -1,5 +1,0 @@
-# The version Brush's own CI uses. room-sfm and the panorama stitcher build with the machine's default.
-[toolchain]
-channel = "1.100.0"
-components = ["rustfmt", "clippy"]
-targets = ["aarch64-linux-android"]

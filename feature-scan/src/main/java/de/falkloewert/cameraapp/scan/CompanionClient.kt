@@ -41,6 +41,7 @@ internal data class PairingUri(
             val trimmed = raw.trim()
             val query = when {
                 trimmed.startsWith("scan3d://pair?") -> trimmed.substringAfter("scan3d://pair?")
+                // Legacy compatibility read path (#468/#472): older links use "roomscan://pair?".
                 trimmed.startsWith("roomscan://pair?") -> trimmed.substringAfter("roomscan://pair?")
                 else -> return null
             }
@@ -407,7 +408,7 @@ internal object CompanionClient {
 
     fun variants(remote: ReachableComputer, stamp: String, dir: File): Set<Preset> {
         val list = try {
-            JSONArray(get(remote, "/v1/rooms/$stamp", captureProof(dir)))
+            JSONArray(get(remote, "/v1/scans/$stamp", captureProof(dir)))
         } catch (e: CompanionHttpException) {
             if (e.code == 404) return emptySet()
             throw e
@@ -470,7 +471,7 @@ internal object CompanionClient {
             host = host,
             port = pc.port,
             fingerprintSha256 = pc.fingerprintSha256,
-            path = if (variant == null) "/v1/jobs/$stamp/result" else "/v1/rooms/$stamp/${variant.name}",
+            path = if (variant == null) "/v1/jobs/$stamp/result" else "/v1/scans/$stamp/${variant.name}",
             method = "GET",
             token = pc.token,
             connectTimeoutMs = 5000,

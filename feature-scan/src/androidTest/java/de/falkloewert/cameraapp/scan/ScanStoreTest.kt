@@ -65,7 +65,7 @@ class ScanStoreTest {
 
     /** Opt-in emulator fixture for checking the viewer without an AR camera. Delete through the UI. */
     @Test fun createViewerFixtureWhenRequested() {
-        if (InstrumentationRegistry.getArguments().getString("roomFixture") != "true") return
+        if (InstrumentationRegistry.getArguments().getString("scanFixture") != "true") return
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val corner = buildList {
             for (i in 0..40) for (j in 0..30) {
@@ -80,11 +80,11 @@ class ScanStoreTest {
     }
 
     /**
-     * Opt-in: files a finished 3D file under the scan with the stamp `room`, to try the viewer without developing on the
-     * device. Copy it to files/room.ply with run-as first. Delete through the UI.
+     * Opt-in: files a finished 3D file under the scan with the stamp `scan`, to try the viewer without developing on the
+     * device. Copy it to files/scan.ply with run-as first. Delete through the UI.
      */
-    @Test fun addRoomWhenRequested() {
-        val stamp = InstrumentationRegistry.getArguments().getString("room") ?: return
+    @Test fun addScanWhenRequested() {
+        val stamp = InstrumentationRegistry.getArguments().getString("scan") ?: return
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = java.io.File(context.filesDir, "scan.ply")
         ScanStore(context.filesDir).saveSplats(stamp, file)
