@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,6 +78,7 @@ import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.TAP_MS
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * The gallery's page with its two tabs: the [captures] and the [filmchen], which bring their own list. While there is a
@@ -303,7 +306,12 @@ private fun Tile(
     onSelect: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    val picture by produceState(tiles.cached(capture.uri), capture.uri) { if (value == null) value = tiles.load(capture.uri.toUri()) }
+    val enhancingProgress = LocalEnhancing.current[capture.uri]
+    val enhancing = enhancingProgress != null
+    val picture by produceState(if (enhancing) tiles.cached(capture.uri) else null, capture.uri, enhancing) {
+        if (!enhancing) tiles.invalidate(capture.uri)
+        if (value == null) value = tiles.load(capture.uri.toUri())
+    }
     val context = LocalContext.current
     // As long as it plays in the viewer, like the clock there.
     val lengthMs by produceState(capture.durationMs, capture) {
@@ -336,6 +344,18 @@ private fun Tile(
     ) {
         picture?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(inset))
+        }
+        if (enhancing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text(
+                        "${((enhancingProgress ?: 0f) * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
         }
         if (marked) SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp).graphicsLayer { alpha = marks.value })
         val badge = when {

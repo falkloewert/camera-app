@@ -98,6 +98,7 @@ class CameraViewModel(
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
     hasRotationVector: Boolean = false,
+    sweepAvailable: Boolean = false,
     private val captures: CaptureSource? = null,
     initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
@@ -150,6 +151,7 @@ class CameraViewModel(
             grid = initialSettings.grid,
             hasLightSensor = hasLightSensor,
             hasRotationVector = hasRotationVector,
+            sweepAvailable = sweepAvailable,
         ),
     )
 

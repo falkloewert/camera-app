@@ -29,6 +29,8 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.PanoramaService
+import de.falkloewert.cameraapp.v2.sweep.SweepCapability
+import de.falkloewert.cameraapp.v2.sweep.SweepQueue
 import de.falkloewert.cameraapp.v2.agent.AgentBridge
 import de.falkloewert.cameraapp.v2.agent.AgentControl
 import java.io.File
@@ -82,6 +84,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         AgentBridge.target = agentControl
         PanoramaQueue.resume(this)
+        SweepQueue.resume(this)
     }
 
     override fun onStop() {
@@ -125,6 +128,7 @@ private val cameraViewModelFactory = viewModelFactory {
             settingsStore = store,
             hasLightSensor = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null,
             hasRotationVector = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
+            sweepAvailable = SweepCapability.available(application),
             filmchenFactory = { scope ->
                 FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
             },

@@ -1,7 +1,9 @@
 package de.falkloewert.cameraapp.feature.gallery
 
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,6 +11,9 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,16 +21,22 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,11 +48,16 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -57,8 +73,14 @@ internal fun PhotoPage(
     onTap: () -> Unit,
     onZoomed: (Boolean) -> Unit,
     onHdr: (Boolean) -> Unit,
+    smoothLevel: Int = 0,
+    blendLevel: Int = 0,
+    sweepDir: String? = null,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val enhancingProgress = LocalEnhancing.current[capture.uri]
+    val enhancing = enhancingProgress != null
     val zoom = remember(capture.uri) { ZoomState() }
     val scope = rememberCoroutineScope()
     val tap by rememberUpdatedState(onTap)
@@ -66,7 +88,7 @@ internal fun PhotoPage(
         val view = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         // The long side serves both orientations, turning the phone decodes nothing again.
         val longSide = max(constraints.maxWidth, constraints.maxHeight)
-        val loading by produceState<Result<LoadedPhoto>?>(null, capture.uri, longSide) {
+        val loading by produceState<Result<LoadedPhoto>?>(null, capture.uri, longSide, enhancing) {
             value = try {
                 Result.success(loadPhoto(resolver, capture.uri.toUri(), longSide))
             } catch (e: CancellationException) {
@@ -100,8 +122,27 @@ internal fun PhotoPage(
         val reader = remember(capture.uri) { DetailReader(resolver, capture.uri.toUri()) }
         DisposableEffect(reader) { onDispose(reader::close) }
         var detail by remember(photo) { mutableStateOf<Detail?>(null) }
-        LaunchedEffect(reader, photo) {
+        val meta = remember(capture.uri, capture.name) { sweepMeta(context, capture.name) }
+        val blendProgress = remember(capture.uri) { MutableStateFlow<Float?>(null) }
+        val blendPercent by blendProgress.collectAsState()
+        val variant by produceState<Bitmap?>(null, photo, smoothLevel, blendLevel, capture.uri) {
+            blendProgress.value = null
+            value = when {
+                blendLevel > 0 && sweepDir != null ->
+                    withContext(Dispatchers.Default) {
+                        sweepBlend(context, capture.name, sweepDir, blendLevel, photo.bitmap.width, photo.bitmap.height) { blendProgress.value = it }
+                    }
+                smoothLevel > 0 -> withContext(Dispatchers.Default) { smoothSweep(photo.bitmap, smoothLevel, meta.angle) }
+                else -> null
+            }
+            blendProgress.value = null
+        }
+        LaunchedEffect(reader, photo, smoothLevel, blendLevel) {
             snapshotFlow { zoom.area to zoom.zoom }.collectLatest { (area, now) ->
+                if (smoothLevel > 0 || blendLevel > 0) {
+                    detail = null
+                    return@collectLatest
+                }
                 val shown = area?.place(now)
                 if (shown == null || !zoom.zoomed || shown.width <= photo.bitmap.width || photo.size.width <= photo.bitmap.width) {
                     detail = null
@@ -114,7 +155,9 @@ internal fun PhotoPage(
             }
         }
 
-        val whole = remember(photo) { photo.bitmap.asImageBitmap() }
+        val computing = (smoothLevel > 0 || blendLevel > 0) && variant == null
+        val shownBitmap = variant?.takeIf { smoothLevel > 0 || blendLevel > 0 } ?: photo.bitmap
+        val whole = remember(shownBitmap) { shownBitmap.asImageBitmap() }
         val part = detail
         val sharp = remember(part) { part?.bitmap?.asImageBitmap() }
         Canvas(
@@ -129,6 +172,21 @@ internal fun PhotoPage(
                 val pixel = place.width / photo.size.width
                 val at = Offset(place.left + part.region.left * pixel, place.top + part.region.top * pixel)
                 draw(sharp, Rect(at, Size(part.region.width * pixel, part.region.height * pixel)))
+            }
+        }
+        if (enhancing || computing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CircularProgressIndicator()
+                    val percent = (enhancingProgress ?: blendPercent)?.let { (it * 100).roundToInt() }
+                    if (percent != null) {
+                        Text(
+                            "$percent%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
         }
     }

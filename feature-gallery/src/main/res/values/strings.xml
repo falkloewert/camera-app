@@ -88,4 +88,11 @@
     <string name="gallery_share_failed">Couldn\'t prepare the video</string>
     <string name="gallery_share_original">Share original</string>
     <string name="gallery_open_original">Open original in another app</string>
+    <string name="gallery_smooth_title">Smooth</string>
+    <string name="gallery_blend_title">Blend</string>
+    <string name="gallery_smooth_level">Smooth: %1$s</string>
+    <string name="gallery_smooth_off">Original</string>
+    <string name="gallery_smooth_low">Low</string>
+    <string name="gallery_smooth_medium">Medium</string>
+    <string name="gallery_smooth_high">Strong</string>
 </resources>

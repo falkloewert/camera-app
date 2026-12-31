@@ -298,7 +298,11 @@ internal fun PanoSheet(kinds: List<ScreenMode>, chosen: ScreenMode, angle: State
 }
 
 @DrawableRes
-internal fun ScreenMode.kindIcon(): Int = if (this == ScreenMode.SPHERE) R.drawable.ic_sphere else R.drawable.ic_panorama
+internal fun ScreenMode.kindIcon(): Int = when (this) {
+    ScreenMode.SPHERE -> R.drawable.ic_sphere
+    ScreenMode.SWEEP -> R.drawable.ic_sweep
+    else -> R.drawable.ic_panorama
+}
 
 /** Every tile the sheet may show, in its order. */
 private val sheetTiles = listOf(Control.PRO_NIGHT) + LapseDial.entries.map { it.tile } + proTiles

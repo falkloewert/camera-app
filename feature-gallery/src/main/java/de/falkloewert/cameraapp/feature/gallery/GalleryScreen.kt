@@ -13,7 +13,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +65,7 @@ fun GalleryScreen(
     scansTab: Boolean = false,
     scans: (@Composable () -> Unit)? = null,
     onScansTab: () -> Unit = {},
+    enhancing: Map<String, Float> = emptyMap(),
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
@@ -191,6 +194,7 @@ fun GalleryScreen(
             else -> onClose()
         }
     }
+    CompositionLocalProvider(LocalEnhancing provides enhancing) {
     Box(Modifier.fillMaxSize()) {
         val open = { capture: Capture ->
             seen = capture.uri
@@ -311,7 +315,11 @@ fun GalleryScreen(
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(viewerInsets).padding(bottom = above))
     }
+    }
 }
+
+/** Entries whose full picture is still being built; the gallery shows a spinner over the preview. */
+internal val LocalEnhancing = staticCompositionLocalOf<Map<String, Float>> { emptyMap() }
 
 /** Without those the media store no longer lists: should one come back, it shows. */
 private fun Set<String>.stillIn(captures: List<Capture>): Set<String> = if (isEmpty()) this else captures.mapNotNullTo(HashSet()) { it.uri.takeIf(::contains) }
