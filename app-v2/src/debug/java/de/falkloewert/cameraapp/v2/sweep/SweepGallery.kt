@@ -69,6 +69,10 @@ internal class SweepGallery(
     private var token = 0
 
     init {
+        // The sweep activity draws behind the status bar; keep the top bar clear of it.
+        val top = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+            .takeIf { it > 0 }?.let(activity.resources::getDimensionPixelSize) ?: 0
+        root.setPadding(0, top, 0, 0)
         root.addView(listPanel, FrameLayout.LayoutParams(-1, -1))
         root.addView(detailPanel, FrameLayout.LayoutParams(-1, -1))
         detailPanel.visibility = View.GONE
