@@ -50,6 +50,8 @@ pub struct Cover {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Variant {
     pub preset: String,
+    // Legacy compatibility read path (#472): old room.json files stored this field as `room_bytes`.
+    #[serde(alias = "room_bytes")]
     pub scan_bytes: u64,
     pub mesh_bytes: u64,
 }
@@ -67,6 +69,8 @@ pub struct Scan {
     /// Photos, camera positions and measured points.
     pub photo_bytes: u64,
     /// Size of the 3D scan, 0 while no run has succeeded.
+    // Legacy compatibility read path (#472): old room.json files stored this field as `room_bytes`.
+    #[serde(alias = "room_bytes")]
     pub scan_bytes: u64,
     /// Read from disk each time, because the surface is made after the run.
     #[serde(default)]

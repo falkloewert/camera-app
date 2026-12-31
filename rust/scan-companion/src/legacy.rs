@@ -21,6 +21,8 @@ pub const LEGACY_SPLAT_PART_FILE: &str = "room.ply.new";
 pub const LEGACY_ENV_DATA_DIR: &str = "ROOM_COMPANION_DIR";
 pub const LEGACY_ENV_DISPLAY_NAME: &str = "ROOM_COMPANION_NAME";
 pub const LEGACY_ENV_WORKER: &str = "ROOM_DEVELOP_WORKER";
+pub const LEGACY_ENV_WORKER_WARNING: &str =
+    "ROOM_DEVELOP_WORKER is deprecated; set SCAN_DEVELOP_WORKER instead.";
 pub const LEGACY_SCAN_START_COMMENT: &str = "Room scan start";
 
 /// Reads one old environment variable, used only as a fallback when the new variable is absent.
@@ -256,6 +258,26 @@ mod tests {
             fs::read(migrated.join("FULL/scan.ply")).unwrap(),
             b"legacy-full-ply"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_old_metadata_with_room_bytes_field() {
+        let root = temp_dir("metadata");
+        let stamp = "20261230-140000-002";
+        let old_dir = root.join(LEGACY_ROOMS_DIR).join(stamp);
+        fs::create_dir_all(&old_dir).unwrap();
+        let old = format!(
+            r#"{{"variants":[{{"preset":"FULL","room_bytes":7,"mesh_bytes":3}}],"stamp":"{stamp}","device_name":"Pixel","photos":1,"photo_bytes":5,"room_bytes":7,"mesh_bytes":3,"cover":null,"runs":[]}}"#
+        );
+        fs::write(old_dir.join(LEGACY_METADATA_FILE), old).unwrap();
+
+        let store = crate::scans::ScanStore::new(&root).unwrap();
+        let scan = store.get(stamp).expect("migrated metadata reads");
+        assert_eq!(scan.stamp, stamp);
+        let raw: crate::scans::Scan = serde_json::from_str(&old).unwrap();
+        assert_eq!(raw.scan_bytes, 7);
+        assert_eq!(raw.variants[0].scan_bytes, 7);
         let _ = fs::remove_dir_all(&root);
     }
 

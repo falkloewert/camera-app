@@ -77,7 +77,7 @@ fn default_worker_bin() -> PathBuf {
         return w;
     }
     if let Some(w) = legacy::env_fallback(legacy::LEGACY_ENV_WORKER) {
-        eprintln!("ROOM_DEVELOP_WORKER is deprecated; set SCAN_DEVELOP_WORKER instead.");
+        eprintln!("{}", legacy::LEGACY_ENV_WORKER_WARNING);
         return PathBuf::from(w);
     }
     let exe_name = if cfg!(windows) {
