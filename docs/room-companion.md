@@ -1,6 +1,6 @@
 # Raumscan am eigenen Computer (`room-companion`, Issue #417)
 
-`room-companion` ist das lokale Begleitprogramm für `:scan-prototype`. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
+`room-companion` ist das lokale Begleitprogramm für den Modus „3D scan“ der Kamera-App (`:feature-scan`). Seit #445 wird nur noch hier entwickelt, nicht mehr am Handy. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
 
 ## Bauen (Linux / macOS / Windows)
 

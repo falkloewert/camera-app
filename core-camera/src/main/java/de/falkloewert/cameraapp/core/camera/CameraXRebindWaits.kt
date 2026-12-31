@@ -110,7 +110,7 @@ internal suspend fun dualPreviewTimedOut(
  * timeout cancels from a background thread.
  */
 @MainThread
-internal suspend fun awaitClosed(cameras: List<CameraInfo>, mainExecutor: Executor) {
+suspend fun awaitClosed(cameras: List<CameraInfo>, mainExecutor: Executor) {
     fun allClosed() = cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED }
     if (allClosed()) return
     suspendCancellableCoroutine { cont ->

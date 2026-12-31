@@ -60,6 +60,9 @@ fun GalleryScreen(
     onEditVideo: (Capture, SpeedRange?) -> Unit,
     show: String? = null, // the viewer turns to this new file, then [onShown]
     onShown: () -> Unit = {},
+    scansTab: Boolean = false,
+    scans: (@Composable () -> Unit)? = null,
+    onScansTab: () -> Unit = {},
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
@@ -102,7 +105,7 @@ fun GalleryScreen(
     // One deleted elsewhere is no longer selected. None selected: no selection.
     val shown = if (inTrash) bin else album
     val selected = remember(shown, chosen) { if (chosen.isEmpty()) emptyList() else shown.orEmpty().filter { it.uri in chosen } }
-    val selecting = selected.isNotEmpty() && !viewing && (inTrash || !filmchenTab)
+    val selecting = selected.isNotEmpty() && !viewing && (inTrash || (!filmchenTab && !scansTab))
     fun say(text: String) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -229,6 +232,9 @@ fun GalleryScreen(
         } else if (!viewing) {
             Overview(
                 filmchenTab = filmchenTab,
+                scansTab = scansTab,
+                scans = scans,
+                onScansTab = onScansTab,
                 onFilmchenTab = onFilmchenTab,
                 onBack = onClose,
                 onTrash = { inTrash = true },

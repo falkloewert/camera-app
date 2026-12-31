@@ -1,5 +1,5 @@
-//! Turns a raw room capture into a splat file. One run per process: the Android service that calls this lives in its
-//! own process, and ending that process is how a run is cancelled and how all GPU memory comes back.
+//! Turns a raw room capture into a splat file. One run per process: ending the worker is how `room-companion` cancels
+//! a run and how all GPU memory comes back.
 
 mod prune;
 
@@ -19,14 +19,9 @@ pub const PREPARING: u32 = 2;
 pub const TRAINING: u32 = 3;
 pub const SAVING: u32 = 4;
 
-/// Single source of truth for Brush presets shared by phone JNI and PC worker.
-/// `FULL` is what the phone manages itself, `MEDIUM` and `MAXIMUM` are for a computer. Measured in
-/// `docs/forschung/raumscan.md`. The phone's viewer opens one million splats at most.
+/// Single source of truth for the Brush presets. Measured in `docs/forschung/raumscan.md`. The phone's viewer opens one million splats at most.
 pub fn preset_args(name: &str) -> Result<Vec<String>, String> {
     let specific = match name {
-        "PREVIEW" => {
-            "--max-scene-batch-cache-size 512MiB --max-resolution 640 --growth-stop-iter 400 --max-splats 60000 --refine-every 50 --sh-degree 0 --total-train-iters 500"
-        }
         "FULL" => {
             "--max-scene-batch-cache-size 512MiB --max-resolution 1280 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --total-train-iters 4500"
         }
@@ -46,7 +41,7 @@ pub fn preset_args(name: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Read by the service while [`develop`] blocks another thread.
+/// Read by the worker while [`develop`] blocks another thread.
 pub struct Progress {
     pub stage: AtomicU32,
     pub step: AtomicU32,
@@ -328,95 +323,5 @@ mod tests {
         let out = fs::read(&dst).unwrap();
         assert!(out.ends_with(b"end_header\n\x7f"));
         let _ = fs::remove_dir_all(&dir);
-    }
-}
-
-mod android {
-    use super::*;
-    use jni::JNIEnv;
-    use jni::objects::{JClass, JObjectArray, JString};
-    use jni::sys::{jlong, jlongArray, jstring};
-    use std::ptr::null_mut;
-
-    fn run(
-        env: &mut JNIEnv,
-        capture: &JString,
-        work: &JString,
-        output: &JString,
-        preset: &JObjectArray,
-    ) -> Result<String, String> {
-        let mut text = |s: &JString| -> Result<String, String> {
-            env.get_string(s).map(Into::into).map_err(|e| e.to_string())
-        };
-        let (capture, work, output) = (text(capture)?, text(work)?, text(output)?);
-        let count = env.get_array_length(preset).map_err(|e| e.to_string())?;
-        let mut args = Vec::new();
-        for i in 0..count {
-            let item = env
-                .get_object_array_element(preset, i)
-                .map_err(|e| e.to_string())?;
-            args.push(
-                env.get_string(&JString::from(item))
-                    .map_err(|e| e.to_string())?
-                    .into(),
-            );
-        }
-        develop(
-            Path::new(&capture),
-            Path::new(&work),
-            Path::new(&output),
-            &args,
-        )
-    }
-
-    /// Blocks until done. "ok …" with a summary or "error …" with the reason.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_de_falkloewert_cameraapp_scan_RoomDevelop_develop(
-        mut env: JNIEnv,
-        _class: JClass,
-        capture: JString,
-        work: JString,
-        output: JString,
-        preset: JObjectArray,
-    ) -> jstring {
-        #[cfg(target_os = "android")]
-        android_logger::init_once(
-            android_logger::Config::default()
-                .with_max_level(log::LevelFilter::Info)
-                .with_tag("RoomDevelop"),
-        );
-        // A panic must not unwind into the JVM.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            run(&mut env, &capture, &work, &output, &preset)
-        }))
-        .unwrap_or_else(|panic| {
-            let reason = panic
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
-            Err(format!("panic: {}", reason.unwrap_or_default()))
-        });
-        let text = match result {
-            Ok(summary) => format!("ok {summary}"),
-            Err(reason) => format!("error {reason}"),
-        };
-        env.new_string(text).map_or(null_mut(), |s| s.into_raw())
-    }
-
-    /// Stage, training step, splat count.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_de_falkloewert_cameraapp_scan_RoomDevelop_progress(
-        env: JNIEnv,
-        _class: JClass,
-    ) -> jlongArray {
-        let values = [&PROGRESS.stage, &PROGRESS.step, &PROGRESS.splats]
-            .map(|v| jlong::from(v.load(Relaxed)));
-        let Ok(array) = env.new_long_array(3) else {
-            return null_mut();
-        };
-        if env.set_long_array_region(&array, 0, &values).is_err() {
-            return null_mut();
-        }
-        array.into_raw()
     }
 }

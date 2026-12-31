@@ -133,12 +133,12 @@ class Phone:
             run("agent-adb", "end", self.purpose, check=False)
 
 
-def build(pr, branch, name, room_scan=False):
+def build(pr, branch, name):
     print(f"Baue {branch} als „{pr} {name}“ …", flush=True)
-    module = "scan-prototype" if room_scan else "app-v2"
-    props = [f"-ProomScanPr={pr}"] if room_scan else [f"-PtestApp={pr}", f"-PtestName={name}"]
+    module = "app-v2"
+    props = [f"-PtestApp={pr}", f"-PtestName={name}"]
     log = run(os.path.join(ROOT, "scripts/pc-check.sh"), branch, f":{module}:assembleDebug", *props)
-    apk = "scan-prototype-debug.apk" if room_scan else f"app-v2-pr{pr}-debug.apk"
+    apk = f"app-v2-pr{pr}-debug.apk"
     target = os.path.join(ROOT, "build/testapp", apk)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     if os.path.exists(target):
@@ -211,6 +211,16 @@ def remove_app(pr, name):
     # The listing must come from the phone itself: an unreachable phone must not look like "not installed".
     if f"package:{package(pr)}\n" not in adb("shell", "pm", "list", "packages").stdout.replace("\r", "") + "\n":
         return True
+    # A closed PR can still hold unsent captures. Leave it installed on any transfer error.
+    scans = app_files(package(pr), "for dir in files/captures files/scans; do if test -d $dir; then find $dir -type f; fi; done")
+    if scans is None:
+        return False
+    if scans.strip():
+        staged = run(os.path.join(ROOT, "scripts/import-scans"), PHONE, "--source", package(pr), "--target", DEV, check=False)
+        if staged.returncode:
+            print("Scan-Übernahme fehlgeschlagen. Test-App bleibt installiert.")
+            return False
+        print("Scans für Falks Kamera Dev gesichert.")
     if not move_projects(pr, name):
         return False
     adb("uninstall", package(pr))
@@ -228,19 +238,16 @@ def clean_up():
                 deck("PUT", f"/boards/{board_id}/stacks/{stack_id}/cards/{card['id']}/archive")
                 print(f"Entfernt: {card['title']}")
             else:
-                print(f"BLEIBT: {card['title']}: Projekte ließen sich nicht nach Falks Kamera Dev übernehmen. Ursache suchen, App nicht von Hand löschen.")
+                print(f"BLEIBT: {card['title']}: Projekte oder Scans ließen sich nicht nach Falks Kamera Dev übernehmen. Ursache suchen, App nicht von Hand löschen.")
 
 
 def ready(args):
     if not re.fullmatch(r"[^\W_]+(?:[ -][^\W_]+)*", args.name) or len(args.name) > 20:
         sys.exit("--name: höchstens 20 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, Bindestrich.")
-    # Without the flag the camera app would silently replace the scanner under the same package.
-    if args.room_scan != (args.name == "Room scan"):
-        sys.exit('--room-scan und --name "Room scan" gehören zusammen')
     info = pull_request(args.pr)
     if info["state"] != "OPEN":
         sys.exit(f"PR {args.pr} ist nicht offen.")
-    apk, sha = build(args.pr, info["headRefName"], args.name, args.room_scan)
+    apk, sha = build(args.pr, info["headRefName"], args.name)
     if not info["headRefOid"].startswith(sha):
         sys.exit(f"Gebaut wurde {sha}, der PR steht auf {info['headRefOid'][:9]}. Noch einmal starten.")
     with Phone(f"Test-App {args.pr} {args.name} installieren"):
@@ -271,7 +278,6 @@ def main():
     bereit = commands.add_parser("bereit")
     bereit.add_argument("pr", type=int)
     bereit.add_argument("--name", required=True)
-    bereit.add_argument("--room-scan", action="store_true", help="Eigenständige Raumtest-App bauen")
     bereit.add_argument("--pruefen", action="append", required=True)
     bereit.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID"))
     commands.add_parser("nacharbeit").add_argument("pr", type=int)

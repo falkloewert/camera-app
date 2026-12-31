@@ -2,6 +2,7 @@
 <resources>
     <string name="gallery_title">Gallery</string>
     <string name="gallery_tab_captures">Photos &amp; videos</string>
+    <string name="gallery_tab_scans">Scans</string>
     <string name="gallery_tab_filmchen">Projects</string>
     <string name="gallery_back">Back</string>
     <string name="gallery_empty">No photos or videos yet.</string>

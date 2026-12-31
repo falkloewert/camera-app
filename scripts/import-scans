@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Stage private scans on the same phone. Never remove the source or copy photos onto the host."""
+import argparse
+import hashlib
+import re
+import shlex
+import subprocess
+import sys
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("device")
+parser.add_argument("--target", default="de.falkloewert.cameraapp.v2")
+parser.add_argument("--source", default="de.falkloewert.cameraapp.scan")
+args = parser.parse_args()
+app = r"de\.falkloewert\.cameraapp\.v2(?:\.debug(?:\.pr\d+)?)?"
+legacy = args.source == "de.falkloewert.cameraapp.scan"
+if not re.fullmatch(app, args.target) or args.source == args.target or not (legacy or re.fullmatch(app, args.source)):
+    sys.exit("Unexpected source or target")
+
+
+def shell(command):
+    return subprocess.run(["adb", "-s", args.device, "shell", command], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def source(command):
+    return f"run-as {args.source} sh -c " + shlex.quote("cd files && " + command)
+
+
+def inventory():
+    raw = shell(source("test ! -d captures || find captures -type f -exec sha256sum {} +"))
+    if legacy:
+        results = shell("cd '/sdcard/Download/Room scans' && sha256sum Room-*.ply")
+        results = re.sub(r"  Room-", "  scans/Room-", results)
+    else:
+        results = shell(source("test ! -d scans || find scans -type f -exec sha256sum {} +"))
+    lines = sorted((raw + "\n" + results).strip().splitlines())
+    stamp = r"Room-\d{8}-\d{6}-\d{3}"
+    files = rf"(?:captures/{stamp}/(?:images/frame_\d+\.jpg|meta\.json|transforms\.json|points3d\.ply|coverage\.bin|depth\.bin\.gz)|scans/{stamp}(?:-3d(?:-(?:FULL|MEDIUM|MAXIMUM))?)?\.ply)"
+    if not lines or not all(re.fullmatch(r"[a-f0-9]{64}  " + files, line) for line in lines):
+        sys.exit("Unexpected or unfinished scan. No files replaced.")
+    return "\n".join(lines) + "\n"
+
+
+def readable(folder):
+    """mktemp and tar keep owner-only modes. They mask the ACL that lets the app read files made by adb."""
+    shell(f"chmod -R ug+rwX {folder}")
+
+
+def main():
+    if not shell(f"pm path {args.target}").startswith("package:"):
+        sys.exit("Camera app missing")
+    manifest = inventory()
+    key = hashlib.sha256(manifest.encode()).hexdigest()
+    root = f"/sdcard/Android/data/{args.target}/files/scan-import"
+    shell(f"mkdir -p {root}")
+    status = shell(f"cd {root} && if test -f {key}.ok; then echo imported; elif test -d {key}.ready; then echo staged; fi")
+    print(f"{manifest.count('transforms.json')} packages, {manifest.count('.jpg')} photos, "
+          f"{manifest.count('  scans/')} PLY files.")
+    if status:
+        if status == "staged":
+            readable(f"{root}/{key}.ready")
+        print(status)
+        return
+    stage = shell(f"mktemp -d {root}/transfer.XXXXXXXX")
+    if not re.fullmatch(re.escape(root) + r"/transfer\.[A-Za-z0-9]+", stage):
+        sys.exit("Could not create private staging folder")
+    try:
+        # Pipes stay on the phone. Send only the checksums through adb.
+        if "  captures/" in manifest:
+            shell(source("tar -cf - captures/Room-*") + f" | tar -xf - -C {stage}")
+        if legacy:
+            shell(f"mkdir {stage}/scans && cd '/sdcard/Download/Room scans' && cp Room-*.ply {stage}/scans/")
+        elif "  scans/" in manifest:
+            shell(source("tar -cf - scans") + f" | tar -xf - -C {stage}")
+        copy = shell(f"cd {stage} && find . -type f -exec sha256sum {{}} +").replace("  ./", "  ")
+        if sorted(copy.splitlines()) != manifest.splitlines() or inventory() != manifest:
+            sys.exit("Source changed or copy incomplete. Kept the originals.")
+        shell(f"cd {stage} && mkdir -p captures scans && find captures scans -type f -exec sha256sum {{}} + | LC_ALL=C sort > manifest")
+        if shell(f"sha256sum {stage}/manifest").split()[0] != key:
+            sys.exit("Invalid manifest")
+        readable(stage)
+        shell(f"mv {stage} {root}/{key}.ready")
+        print("Verified staging copy. Open the updated app, then rerun to check for 'imported'.")
+    finally:
+        shell(f"if test -d {stage}; then rm -r {stage}; fi")
+
+
+try:
+    main()
+except subprocess.CalledProcessError as e:
+    sys.exit(f"Device operation failed ({e.returncode}). Kept the originals.")

@@ -383,6 +383,7 @@ internal data class LocalState(
     val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
     val hasLightSensor: Boolean = true,
+    val scanAvailable: Boolean = false,
     val hasRotationVector: Boolean = false,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
@@ -431,6 +432,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
             if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
         }
+        if (local.scanAvailable && engine.lens == LensFacing.BACK && !engine.dual && engine.captureFolder == null &&
+            caps.forFacing(LensFacing.BACK) != null
+        ) add(ScreenMode.SCAN)
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
@@ -797,6 +801,7 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
     ScreenMode.PANORAMA -> "panorama"
     ScreenMode.SPHERE -> "sphere"
+    ScreenMode.SCAN -> "scan"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE

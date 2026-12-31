@@ -4,6 +4,14 @@
 
 Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine ruhige räumliche Aufnahmehilfe. Der Prototyp verwendet ARCore 1.58.0 und die aufbereitete Tiefenkarte. Ein Pixel der Tiefenkarte gibt den Abstand entlang der optischen Achse an. Für die Projektion gelten die Achsen der Kameratextur, für den Sucher zusätzlich die Displaydrehung.
 
+> **Seit #445 (30.12.2026)** steckt der Scan als Modus „3D scan“ in der Kamera-App (`:feature-scan`). Entwickelt wird nur am PC, Falks Entscheidung wegen Akku und Dateigröße (58 MB Bibliothek). Die Abschnitte zum Entwickeln am Handy, zu `libroom_develop.so`, „Quick preview“ und `Downloads/Room scans` sind Geschichte.
+
+## Kamerawechsel zwischen CameraX und ARCore (30.12., #445)
+
+`ScanCameraTest` am Pixel 9 Pro, 20 Runden im selben Prozess, auf beiden Seiten je ein echtes Bild, kein Fehler. Vom Öffnen der Sitzung bis nach dem Schließen braucht ARCore 0,72 bis 0,77 s, CameraX vom Anmelden bis zur bestätigten Freigabe rund 0,35 s (Runden 18 bis 20). Bedingung ist das Warten auf `awaitClosed` nach dem Abmelden. ARCore ohne diese Bestätigung zu starten wurde nicht versucht. Der Test enthält nicht die Oberfläche der App und keine langen Scans. In der App einzeln geprüft: Start und Zurück, Zurück 0,3 s nach dem Auslöser, Home 0,5 s nach dem Auslöser, danach Foto und Video. Nach Home hielt niemand mehr die Kamera.
+
+**Per adb kopierte Dateien** unter `Android/data/<App>` liest die App nur über eine ACL. `mktemp -d` und `tar` legen Ordner nur für den Besitzer an und sperren sie damit aus, der Import scheiterte dann. `scripts/import-scans` setzt deshalb die Gruppenrechte.
+
 ## Versuche und Messwerte
 
 - Früher Hardwareversuch [#248](https://github.com/falkloewert/camera-app/issues/248), Pixel 9 Pro. Beim Rundgang 1.253 Tiefenkarten mit 160 × 90 Pixeln. Schon bei 46 cm maximalem Abstand vom Start war das Limit von 12.000 Punkten erreicht. Roh-Tiefe blieb im damaligen Versuch leer.

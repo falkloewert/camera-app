@@ -232,6 +232,32 @@ class CameraViewModelTest {
         assertEquals(3, state.rail.timer)
     }
 
+    @Test fun scanHandsOffOnlyAfterPendingPhotosAndRestoresPhotoSettings() {
+        startSession()
+        vm.onScanAvailable(true)
+        engine.holdPhotos = true
+        vm.onShutter()
+        vm.selectBarMode(ScreenMode.SCAN)
+        assertNull(vm.guided.value)
+        engine.finishPhoto()
+        vm.setTimer(3)
+        vm.selectBarMode(ScreenMode.SCAN)
+        vm.unbind()
+        assertEquals(ScreenMode.SCAN, vm.guided.value)
+        vm.onShutter()
+        assertNull(state.countdown)
+        vm.openScans()
+        assertTrue(vm.gallery.value!!.scansTab)
+        vm.showFilmchenTab(true)
+        assertFalse(vm.gallery.value!!.scansTab)
+        vm.closeGallery()
+        vm.selectBarMode(ScreenMode.PHOTO)
+        startSession()
+        assertNull(vm.guided.value)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
+        assertEquals(3, state.rail.timer)
+    }
+
     // Modes and lens
 
     @Test
