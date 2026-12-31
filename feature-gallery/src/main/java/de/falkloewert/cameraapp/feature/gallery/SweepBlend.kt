@@ -21,6 +21,7 @@ internal suspend fun sweepBlend(
     level: Int,
     targetW: Int,
     targetH: Int,
+    onProgress: ((Float) -> Unit)? = null,
 ): Bitmap? {
     if (level !in 1..3) return null
     val folder = File(dir)
@@ -29,7 +30,9 @@ internal suspend fun sweepBlend(
     val stored = if (cache.isFile) BitmapFactory.decodeFile(cache.path) else null
     val rendered = stored ?: withContext(Dispatchers.Default) {
         runCatching {
-            val bitmap = SweepFull.rebuild(folder, maxPixels = 4_000_000, maxSide = 3000, blendBand = BLEND_BANDS[level])
+            val bitmap = SweepFull.rebuild(folder, maxPixels = 2_000_000, maxSide = 2200, blendBand = BLEND_BANDS[level]) { done, total ->
+                onProgress?.invoke(done.toFloat() / total.coerceAtLeast(1))
+            }
             runCatching {
                 cache.parentFile?.mkdirs()
                 cache.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out) }

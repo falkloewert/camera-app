@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -121,13 +123,19 @@ internal fun PhotoPage(
         DisposableEffect(reader) { onDispose(reader::close) }
         var detail by remember(photo) { mutableStateOf<Detail?>(null) }
         val meta = remember(capture.uri, capture.name) { sweepMeta(context, capture.name) }
+        val blendProgress = remember(capture.uri) { MutableStateFlow<Float?>(null) }
+        val blendPercent by blendProgress.collectAsState()
         val variant by produceState<Bitmap?>(null, photo, smoothLevel, blendLevel, capture.uri) {
+            blendProgress.value = null
             value = when {
                 blendLevel > 0 && sweepDir != null ->
-                    withContext(Dispatchers.Default) { sweepBlend(context, capture.name, sweepDir, blendLevel, photo.bitmap.width, photo.bitmap.height) }
+                    withContext(Dispatchers.Default) {
+                        sweepBlend(context, capture.name, sweepDir, blendLevel, photo.bitmap.width, photo.bitmap.height) { blendProgress.value = it }
+                    }
                 smoothLevel > 0 -> withContext(Dispatchers.Default) { smoothSweep(photo.bitmap, smoothLevel, meta.angle) }
                 else -> null
             }
+            blendProgress.value = null
         }
         LaunchedEffect(reader, photo, smoothLevel, blendLevel) {
             snapshotFlow { zoom.area to zoom.zoom }.collectLatest { (area, now) ->
@@ -170,9 +178,10 @@ internal fun PhotoPage(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CircularProgressIndicator()
-                    if (enhancing) {
+                    val percent = (enhancingProgress ?: blendPercent)?.let { (it * 100).roundToInt() }
+                    if (percent != null) {
                         Text(
-                            "${((enhancingProgress ?: 0f) * 100).roundToInt()}%",
+                            "$percent%",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                         )
