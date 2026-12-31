@@ -38,6 +38,8 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
     private var roomForCamera = 0
     private var roomForResult = 0
     private lateinit var delete: Button
+    private lateinit var galleryButton: Button
+    private lateinit var gallery: SweepGallery
     private lateinit var picture: SweepView
     private var recorder: SweepRecorder? = null
     /** The finished recording that waits for Keep or Delete. */
@@ -75,15 +77,28 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
         }
         delete = Button(this).apply {
             text = "Delete"
-            textSize = 24f
+            textSize = 20f
             visibility = View.GONE
             setOnClickListener { decide(keep = false) }
         }
-        val buttons = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            addView(delete, LinearLayout.LayoutParams((160 * dp).toInt(), (80 * dp).toInt()))
-            addView(button, LinearLayout.LayoutParams((160 * dp).toInt(), (80 * dp).toInt()))
+        galleryButton = Button(this).apply {
+            text = "Gallery"
+            textSize = 20f
+            setOnClickListener { gallery.open() }
         }
+        val buttons = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
+            fun cell(button: Button): LinearLayout.LayoutParams =
+                LinearLayout.LayoutParams(0, (80 * dp).toInt(), 1f).apply {
+                    marginStart = (4 * dp).toInt()
+                    marginEnd = (4 * dp).toInt()
+                }
+            addView(galleryButton, cell(galleryButton))
+            addView(delete, cell(delete))
+            addView(button, cell(button))
+        }
+        gallery = SweepGallery(this, filesDir)
         val small = (150 * dp).toInt()
         val below = (176 * dp).toInt()
         roomForCamera = below + small * 4 / 3 + (8 * dp).toInt()
@@ -95,8 +110,20 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
             addView(buttons, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = (40 * dp).toInt() })
             // Last, so the result covers the camera view. Hiding that one would close the camera.
             addView(picture, FrameLayout.LayoutParams(-1, -1).apply { topMargin = (48 * dp).toInt(); bottomMargin = roomForCamera })
+            addView(gallery.root, FrameLayout.LayoutParams(-1, -1))
         })
         intent.getStringExtra("replay")?.let(::replay)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (::gallery.isInitialized && gallery.back()) return
+        super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        if (::gallery.isInitialized) gallery.dispose()
+        super.onDestroy()
     }
 
     private fun toggle() {
