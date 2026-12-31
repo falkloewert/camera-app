@@ -84,7 +84,7 @@ private val PhotoName = Regex("\\d{4}\\.jpg")
  * Rebuilds a sweep from its kept 8 MP photos instead of the small live preview. Same slit painting as the live
  * painter, but at the resolution of the stored photos, capped so the result still fits into memory.
  */
-internal object SweepFull {
+object SweepFull {
     const val MAX_PIXELS = 20_000_000
     const val MAX_SIDE = 8000
 
