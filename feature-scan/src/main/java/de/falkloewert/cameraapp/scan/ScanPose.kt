@@ -2,7 +2,7 @@ package de.falkloewert.cameraapp.scan
 
 import kotlin.math.*
 
-internal class RoomBounds(
+internal class ScanBounds(
     val x: ClosedFloatingPointRange<Float>,
     val y: ClosedFloatingPointRange<Float>,
     val z: ClosedFloatingPointRange<Float>,
@@ -11,7 +11,7 @@ internal class RoomBounds(
 }
 
 /** A visitor in the room. Without a roll angle the horizon always stays level. Yaw zero looks along -Z, positive turns left. */
-internal data class RoomPose(val eye: Point, val yaw: Float, val pitch: Float) {
+internal data class ScanPose(val eye: Point, val yaw: Float, val pitch: Float) {
     val forward get() = Point(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
     val right get() = Point(cos(yaw), 0f, -sin(yaw))
     val up get() = Point(sin(yaw) * sin(pitch), cos(pitch), cos(yaw) * sin(pitch))
@@ -31,6 +31,6 @@ internal data class RoomPose(val eye: Point, val yaw: Float, val pitch: Float) {
         private const val MAX_PITCH = 1.5f
 
         fun looking(eye: Point, direction: Point) =
-            RoomPose(eye, atan2(-direction.x, -direction.z), atan2(direction.y, hypot(direction.x, direction.z)).coerceIn(-MAX_PITCH, MAX_PITCH))
+            ScanPose(eye, atan2(-direction.x, -direction.z), atan2(direction.y, hypot(direction.x, direction.z)).coerceIn(-MAX_PITCH, MAX_PITCH))
     }
 }

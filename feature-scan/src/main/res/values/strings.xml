@@ -15,7 +15,7 @@
     <string name="arc">Extend your arm and sweep slowly in an arc</string>
     <string name="no_depth">Depth unavailable · Move closer or try a detailed area</string>
     <string name="photos_full">Photos %1$d · Full</string>
-    <string name="photo_limit">All %1$d photos taken · Stop to save the room</string>
+    <string name="photo_limit">All %1$d photos taken · Stop to save the scan</string>
     <string name="pause">Pause photos and show what is missing</string>
     <string name="resume">Continue taking photos</string>
     <string name="paused">Paused · Yellow areas need photos</string>
@@ -23,20 +23,20 @@
     <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
     <string name="right_gap">Pan right to the yellow dot</string>
     <string name="left_gap">Pan left to the yellow dot</string>
-    <string name="coverage">Room map · Directions with photos %1$d · Enough views %2$d</string>
+    <string name="coverage">Scan map · Directions with photos %1$d · Enough views %2$d</string>
     <string name="find_corner">Finding position · Aim at a detailed corner</string>
     <string name="light">More light needed · Try a brighter corner</string>
     <string name="slow">Slow down and hold the corner in view</string>
     <string name="restart">Position lost · Stop and start a new scan</string>
     <string name="empty">No points confirmed. Try a brighter corner and take two slow steps sideways.</string>
-    <string name="sketch">Room sketch</string>
+    <string name="sketch">3D sketch</string>
     <plurals name="count">
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
     <string name="storage">Photos and depth images stay on this phone until you delete the scan. To develop, they are sent directly to your paired computer on your local network. The computer keeps them and the 3D scan until you delete them there. Scans are private to this app. Uninstalling it removes them.</string>
     <string name="gallery">Scans</string>
-    <string name="next_area">Move to a new part of the room</string>
+    <string name="next_area">Move to a new area</string>
     <string name="loading">Opening scan…</string>
     <string name="saving">Saving…</string>
     <string name="save_failed">Could not save this scan. Check free space and try again.</string>
@@ -55,7 +55,7 @@
     <string name="zoom_in">Zoom in</string>
     <string name="reset">Reset</string>
     <string name="delete_detail">Removes its photos, the point cloud and the 3D scan from this phone.</string>
-    <string name="state_room">3D scan</string>
+    <string name="state_scan">3D scan</string>
     <plurals name="state_raw">
         <item quantity="one">%1$d photo · Waiting for computer</item>
         <item quantity="other">%1$d photos · Waiting for computer</item>
@@ -98,7 +98,7 @@
     <string name="pair_scan_qr">Scan QR</string>
     <string name="pair_paste_link">Paste link</string>
     <string name="pair_hint_qr">On your computer, open 127.0.0.1:7421 and click “Pair phone”. Then point the camera at the QR code.</string>
-    <string name="pair_hint_paste">Paste the full roomscan://pair?… link from “room-companion pair”.</string>
+    <string name="pair_hint_paste">Paste the full scan3d://pair?… link from the computer’s pairing page.</string>
     <string name="pair_link_label">Pairing link</string>
     <string name="pair_connect">Connect</string>
     <string name="pair_failed">Could not pair with computer.</string>

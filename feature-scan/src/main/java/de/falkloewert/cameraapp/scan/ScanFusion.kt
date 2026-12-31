@@ -95,7 +95,7 @@ internal class PatchChange(val key: Long, val point: Point?, val normal: Point)
  * A single ARCore depth image is off by more than ten centimetres, but differently from every viewpoint.
  * Not thread safe, see [FusionWorker].
  */
-internal class RoomFusion {
+internal class ScanFusion {
     private class Block(val x: Int, val y: Int, val z: Int) {
         val distance = ShortArray(CELLS) { Short.MAX_VALUE }
         val weight = ShortArray(CELLS)

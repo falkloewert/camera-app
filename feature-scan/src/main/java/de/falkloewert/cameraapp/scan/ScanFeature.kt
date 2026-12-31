@@ -165,7 +165,7 @@ class ScanFeature internal constructor(private val activity: Activity, private v
         val end = remember { CompletableDeferred<String>() }
         var view by remember { mutableStateOf<GLSurfaceView?>(null) }
         var guide by remember { mutableStateOf(Guide()) }
-        var renderer by remember { mutableStateOf<RoomRenderer?>(null) }
+        var renderer by remember { mutableStateOf<ScanRenderer?>(null) }
         val owner = LocalLifecycleOwner.current
         BackHandler { end.complete("back") }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { end.complete("background") }
@@ -185,7 +185,7 @@ class ScanFeature internal constructor(private val activity: Activity, private v
                 if (end.isCompleted) return@LaunchedEffect
                 val capture = CaptureRecorder(activity.filesDir)
                 recorder = capture
-                val probe = RoomRenderer(checkNotNull(session), { activity.display?.rotation ?: 0 },
+                val probe = ScanRenderer(checkNotNull(session), { activity.display?.rotation ?: 0 },
                     publish = { frame -> activity.runOnUiThread { if (!end.isCompleted) guide = frame } },
                     failure = { end.complete("error") }, capture = capture)
                 renderer = probe

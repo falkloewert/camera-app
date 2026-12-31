@@ -39,7 +39,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 
 /**
  * Minimal CameraX + ZXing QR code scanner for pairing with `room-companion`,
- * paired with a full-URI paste fallback (`roomscan://pair?...`).
+ * paired with a full-URI paste fallback (`scan3d://pair?...`).
  */
 @Composable
 internal fun PairComputerScreen(
@@ -109,7 +109,7 @@ internal fun PairComputerScreen(
                 value = linkText,
                 onValueChange = { linkText = it; localError = null },
                 label = { Text(stringResource(R.string.pair_link_label)) },
-                placeholder = { Text("roomscan://pair?...") },
+                placeholder = { Text("scan3d://pair?...") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = false,
                 maxLines = 4,

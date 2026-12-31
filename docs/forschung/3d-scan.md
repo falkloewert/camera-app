@@ -1,10 +1,10 @@
-# Raumscan mit dem Pixel 9 Pro
+# 3D-Scan mit dem Pixel 9 Pro
 
 ## Kurzfassung
 
 Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine ruhige räumliche Aufnahmehilfe. Der Prototyp verwendet ARCore 1.58.0 und die aufbereitete Tiefenkarte. Ein Pixel der Tiefenkarte gibt den Abstand entlang der optischen Achse an. Für die Projektion gelten die Achsen der Kameratextur, für den Sucher zusätzlich die Displaydrehung.
 
-> **Seit #445 (30.12.2026)** steckt der Scan als Modus „3D scan“ in der Kamera-App (`:feature-scan`). Entwickelt wird nur am PC, Falks Entscheidung wegen Akku und Dateigröße (58 MB Bibliothek). Die Abschnitte zum Entwickeln am Handy, zu `libroom_develop.so`, „Quick preview“ und `Downloads/Room scans` sind Geschichte.
+> **Seit #445 (30.12.2026)** steckt der Scan als Modus „3D scan“ in der Kamera-App (`:feature-scan`). Entwickelt wird nur am PC, Falks Entscheidung wegen Akku und Dateigröße (58 MB Bibliothek). Die Abschnitte zum Entwickeln am Handy, zur damaligen Rust-Bibliothek, „Quick preview“ und zur früheren Downloads-Ablage sind Geschichte.
 
 ## Kamerawechsel zwischen CameraX und ARCore (30.12., #445)
 
@@ -15,7 +15,7 @@ Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine r
 ## Versuche und Messwerte
 
 - Früher Hardwareversuch [#248](https://github.com/falkloewert/camera-app/issues/248), Pixel 9 Pro. Beim Rundgang 1.253 Tiefenkarten mit 160 × 90 Pixeln. Schon bei 46 cm maximalem Abstand vom Start war das Limit von 12.000 Punkten erreicht. Roh-Tiefe blieb im damaligen Versuch leer.
-- Erste Raum-App, Stand dbd802e2e. Auswertung ab 6 cm Bewegung, Bestätigung ab 8 cm Abstand, 22 cm Raster. Falks Ergebnis zeigte 769 Punkte. Sein Eindruck war gute Ortsfestigkeit beim Hin- und Hergehen, aber zu wenige und zu späte Punkte. Dauer und Fläche wurden nicht gemessen. Der Hinweis auf weiterwachsende Punktzahlen im Stand stammt aus einem früheren Versuch.
+- Erste Scan-App, Stand dbd802e2e. Auswertung ab 6 cm Bewegung, Bestätigung ab 8 cm Abstand, 22 cm Raster. Falks Ergebnis zeigte 769 Punkte. Sein Eindruck war gute Ortsfestigkeit beim Hin- und Hergehen, aber zu wenige und zu späte Punkte. Dauer und Fläche wurden nicht gemessen. Der Hinweis auf weiterwachsende Punktzahlen im Stand stammt aus einem früheren Versuch.
 - Zweite Stufe. Die Prüfung trennt Bewegung, neue Fläche und Darstellung. 4,5 cm Abstand zwischen Messungen, mindestens 2,5 cm Versatz innerhalb von 600 ms gegen langsame Drift. Zunächst 10 cm Raster, eine Bestätigung aus versetzter Position, Abstand zu Nachbarn und Ausschluss dichter Umgebung. Ab 18.000 Punkten wird gröber gerastert. Der Zähler zeigt aufbewahrte Punkte, keine Vollständigkeit.
 - Für jeden neuen Punkt wird die Farbe aus dem aktuellen Kamerabild abgetastet. Weiße Ersatzfarbe bei fehlendem Bild. Die PLY-Datei enthält Positionen in Metern und RGB, keine Fotos und keine Kameraposen. Für einen fotorealistischen Gaussian Splat braucht es einen eigenen Aufnahmeversuch mit Bildern.
 
@@ -43,48 +43,48 @@ Der Betrachter beginnt an einer Aufnahmeposition und zeichnet mit OpenGL ES in T
 
 Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten einer ebenen, gemusterten Wand mit fehlerfreien Tiefen und Posen ergaben 21.395 Splats. Auf dem Pixel 9 Pro dauerte die Berechnung 4,41 s. Der RGB-Fehler der ausgelassenen Ansicht sank von 0,005175 auf 0,001520 (quadratisches Mittel der Differenzen bei Kanalwerten von 0 bis 1, ohne Wurzel). Dateirundlauf bestanden. Über reale Tiefenfehler, Erwärmung und längere Scans sagt diese Einzelmessung wenig aus.
 
-## Erster realer v2-Vollraumscan (2026-12-29, Stand 17f885bf2)
+## Erster realer v2-Komplettscan (2026-12-29, Stand 17f885bf2)
 
 **Gerät & Build:** Google Pixel 9 Pro (Tensor G4, Arm Mali-G715), Test-App `de.falkloewert.cameraapp.v2.debug.pr412`.
 
 **Gemessenes (Bericht & lokale PLY-Auswertung):**
 - **Aufnahme:** 72,7 s Dauer, erste Punkte nach 2,58 s, 12.198 Vorschaupunkte über ~5,8 × 7,9 × 3,9 m, max. 1,62 m vom Start, 24/24 Blickrichtungen gesehen und bestätigt. Tracking stabil (2.116 tracked, 14 untracked, 0 noDepth).
-- **Training:** `captureAttempts=26`, `aligned=26`, `accepted=24`, `fit=trained`, `trainMs=7381`, 40.000 Gaussians (Limit erreicht). Prüfansicht: RGB-MSE 0,01773 → 0,00838, `coverage=0,995` (gilt nur für gültige Tiefenpixel dieser einen Prüfansicht, nicht für den Raum).
+- **Training:** `captureAttempts=26`, `aligned=26`, `accepted=24`, `fit=trained`, `trainMs=7381`, 40.000 Gaussians (Limit erreicht). Prüfansicht: RGB-MSE 0,01773 → 0,00838, `coverage=0,995` (gilt nur für gültige Tiefenpixel dieser einen Prüfansicht, nicht für den ganzen Scan).
 - **Räumliche Abdeckung im Splat vs. Vorschau:**
-  - Vorschaupunkte decken alle zwölf 30°-Sektoren rund um die Raummitte gleichmäßig ab (678–1.453 Punkte je Sektor).
-  - Die 40.000 Gaussians konzentrieren sich auf einen Sektor (~120°–150°, 7 Sektoren haben 0 Splats). Bezogen auf 20-cm-Zellen deckt der Splat nur **27,2 % der Grundfläche** bzw. **23,4 % des 3D-Raumvolumens** ab.
+  - Vorschaupunkte decken alle zwölf 30°-Sektoren rund um die Mitte des Scans gleichmäßig ab (678–1.453 Punkte je Sektor).
+  - Die 40.000 Gaussians konzentrieren sich auf einen Sektor (~120°–150°, 7 Sektoren haben 0 Splats). Bezogen auf 20-cm-Zellen deckt der Splat nur **27,2 % der Grundfläche** bzw. **23,4 % des 3D-Volumens** ab.
 - **Splat-Parameter:** `sigma` Median 1,60 cm (P10 1,23 cm, P90 1,83 cm; entspricht ~0,98° FWHM bzw. ~18 Pixel Breite am Display). `opacity` Median 0,720 (P10 0,701, P90 0,734; kaum Bewegung vom Startwert 0,72).
 
 **Falks Eindruck:**
-- Der Raum wurde vollständig mit allen Ecken gescannt, im Ergebnis wurde aber nur ein Teil berechnet und die Ansicht wirkte sehr unscharf. Zielqualität ist ein fotorealistischer, hochauflösender 3D-Raum (z. B. auch große Innenräume wie eine Kirche im Urlaub), der wie Urlaubsfotos betrachtbar ist; mehrere Minuten Hintergrund-Rechenzeit in der Galerie sind dafür ausdrücklich akzeptabel.
+- Die Umgebung wurde vollständig mit allen Ecken gescannt, im Ergebnis wurde aber nur ein Teil berechnet und die Ansicht wirkte sehr unscharf. Zielqualität ist ein fotorealistisches, hochauflösendes 3D-Modell (z. B. auch große Innenräume wie eine Kirche im Urlaub), das wie Urlaubsfotos betrachtbar ist; mehrere Minuten Hintergrund-Rechenzeit in der Galerie sind dafür ausdrücklich akzeptabel.
 
 **Ursachen (im Code bestätigt):**
-1. **Harte 24-Bilder-Obergrenze ohne Raumverteilung:** `Keyframes.wants()` (`Keyframes.kt`) stoppt ab `MAX_VIEWS = 24`. Bei einem 73-s-Scan sind die 24 Ansichten in den ersten ~10–15 s an der ersten Wand voll; die Vorschaukarte wächst weiter, für den Splat kommen keine weiteren Ansichten hinzu.
-2. **Zu geringe Trainingsauflösung:** Keyframes werden auf 288 px Breite herunterskaliert (`RoomRenderer.kt`), die zugrundeliegende ARCore-Tiefe ist noch gröber und an Kanten verwaschen.
-3. **Isotrope Kugeln mit festen Zentren & 40k-Limit:** Kugelförmige Splats ohne Rotation/Streckung, ohne Positions-Optimierung und ohne Densification (Split/Clone) erzeugen einen weichen Aquarell-Look; 40.000 Splats reichen nicht für einen ganzen Raum.
-4. **Minimales CPU-Training:** 3 Durchläufe in Kotlin auf der CPU ändern Deckkraft und Größe kaum; leichte ARCore-Posenfehler über den Raum bleiben unkorrigiert.
+1. **Harte 24-Bilder-Obergrenze ohne Verteilung im Scan:** `Keyframes.wants()` (`Keyframes.kt`) stoppt ab `MAX_VIEWS = 24`. Bei einem 73-s-Scan sind die 24 Ansichten in den ersten ~10–15 s an der ersten Wand voll; die Vorschaukarte wächst weiter, für den Splat kommen keine weiteren Ansichten hinzu.
+2. **Zu geringe Trainingsauflösung:** Keyframes werden auf 288 px Breite herunterskaliert (`ScanRenderer.kt`), die zugrundeliegende ARCore-Tiefe ist noch gröber und an Kanten verwaschen.
+3. **Isotrope Kugeln mit festen Zentren & 40k-Limit:** Kugelförmige Splats ohne Rotation/Streckung, ohne Positions-Optimierung und ohne Densification (Split/Clone) erzeugen einen weichen Aquarell-Look; 40.000 Splats reichen nicht für einen ganzen Scan.
+4. **Minimales CPU-Training:** 3 Durchläufe in Kotlin auf der CPU ändern Deckkraft und Größe kaum; leichte ARCore-Posenfehler über den Scan bleiben unkorrigiert.
 
-**Schlussfolgerung:** Der Kotlin-CPU-Prototyp hat den Ende-zu-Ende-Pfad bewiesen, skaliert aber prinzipiell nicht auf fotorealistische 3D-Qualität. Eine Erhöhung der 24-Bilder-Grenze allein würde nur den ganzen Raum gleich unscharf zeigen.
+**Schlussfolgerung:** Der Kotlin-CPU-Prototyp hat den Ende-zu-Ende-Pfad bewiesen, skaliert aber prinzipiell nicht auf fotorealistische 3D-Qualität. Eine Erhöhung der 24-Bilder-Grenze allein würde nur den ganzen Scan gleich unscharf zeigen.
 
 ## Ziel-Architektur & 4-Stufen-Plan (GPU-3DGS lokal auf Android)
 
-**Ziel:** Hochqualitative, lokal auf dem Pixel 9 Pro berechnete 3D-Räume ohne Cloud. Geometrie als stabiles Gerüst (Tiefe nah + Foto-Abgleich fern) kombiniert mit echtem, anisotropem GPU-Gaussian-Splatting darüber. Rechenzeit von mehreren Minuten als Hintergrund-Warteschlange in der Galerie ist für Falk in Ordnung.
+**Ziel:** Hochqualitative, lokal auf dem Pixel 9 Pro berechnete 3D-Scans ohne Cloud. Geometrie als stabiles Gerüst (Tiefe nah + Foto-Abgleich fern) kombiniert mit echtem, anisotropem GPU-Gaussian-Splatting darüber. Rechenzeit von mehreren Minuten als Hintergrund-Warteschlange in der Galerie ist für Falk in Ordnung.
 
 **Engine- und Lizenzprüfung (2026-12-29):**
 - **Brush (`ArthurBrussee/brush`, Apache-2.0, Rust + Burn/CubeCL + `wgpu`/Vulkan):** Vollwertiges anisotropes 3DGS mit MCMC-Training, unterstützt Android `arm64-v8a` und hat eine schlanke Headless-CLI (`brush-cli`). Passt lizenz- und toolchain-seitig zu unserem bestehenden Rust-Setup. Hauptrisiko: Vulkan-Compute-Stabilität auf der Arm-Mali-G715-GPU des Pixel 9 Pro.
 - **Referenz-Architektur `opensplat-android` (Apache-2.0):** Zeigt Ende-zu-Ende-Kombination aus ARCore-Capture, lokalem Feature-Matching/SfM (XFeat + Ceres) und Brush-Vulkan-Training auf Android.
 - **Ausgeschlossen:** `Cross3DGS` steht unter **AGPL-3.0-or-later** und kommt wegen unserer Public-Ready-Lizenzregel (kein GPL/AGPL) nicht in Frage.
 
-**Wichtige Grenze für große Räume (z. B. Kirchen):** ARCore Depth endet bei ca. 4–6 m. Für weit entfernte Wände/Gewölbe und gegen Posen-Drift über große Räume reicht reine Tiefenkarte nicht; dafür braucht Stufe 3 lokalen Foto-Abgleich (Feature-Matching + Bundle Adjustment) mit ARCore-Posen als Startwert und metrischem Maßstab.
+**Wichtige Grenze für große Motive (z. B. Kirchen):** ARCore Depth endet bei ca. 4–6 m. Für weit entfernte Wände/Gewölbe und gegen Posen-Drift über große Flächen reicht reine Tiefenkarte nicht; dafür braucht Stufe 3 lokalen Foto-Abgleich (Feature-Matching + Bundle Adjustment) mit ARCore-Posen als Startwert und metrischem Maßstab.
 
 ### Stufenplan & Status
 
 | Stufe | Inhalt | Erfolgskriterium | Status |
 |---|---|---|---|
-| **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Raumdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
-| **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
+| **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Testdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
+| **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Abdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
 | **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Bestanden** (2026-12-29) |
-| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + Brush) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Gebaut**, wartet auf Falks Abnahme (2026-12-29) |
+| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + Brush) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Bewegung im Scan. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Gebaut**, wartet auf Falks Abnahme (2026-12-29) |
 
 ### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
 
@@ -111,12 +111,12 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - **Bewiesen:** Echtes, anisotropes 3DGS-GPU-Training (Brush/Burn/CubeCL/Vulkan) läuft stabil, thermisch gutmütig und mit hoher Schärfe direkt auf der Arm-Mali-G715-GPU des Pixel 9 Pro. ~1.250–1.500 Schritte (~3–4 min) erreichten im Synthetiktest bereits fast die volle Endschärfe.
 - **Noch nicht bewiesen:** Verhalten auf **realen** Handykamera-Fotos mit echtem ARCore-Posenrauschen, wechselnder Belichtung, Bewegungsunschärfe und großen Distanzen (> 5 m). Genau das wird in **Stufe 2** (echtes Capture-Paket) und **Stufe 3** (Posen-Feinjustierung / SfM, z. B. XFeat + LiteRT + Ceres Solver, alle Apache-2.0/BSD-3) getestet.
 
-### Umsetzung Stufe 2: Vollraum-Capture-Paket (2026-12-29)
+### Umsetzung Stufe 2: Capture-Paket für einen kompletten Scan (2026-12-29)
 
 - **Hohe Kamera-Auflösung:** `ScanActivity` wählt vor `session.configure()` die höchste unterstützte ARCore-Rückkamera-`CameraConfig` bis 2,5 MP (z. B. 1920 × 1080 bei 30 fps) statt des Standard-640×480-Streams.
-- **Vollraum-Auswahl (`CaptureSet.kt`):** Bis zu 150 Ansichten (`MAX_CAPTURE_FRAMES = 150`), Mindestabstand 14 cm oder 11° Drehung, Geschwindigkeitsfilter (> 0,55 m/s oder > 32°/s verworfen), schneller Laplacian-Schärfe-/Helligkeitsfilter und Schärfe-Ersatz (+25 % schärfer am selben Ort). Ist das 150er-Budget voll, wird für neue Raumbereiche das redundanteste Paar ausgedünnt — kein Abbruch mehr nach der ersten Ecke. Aufnahmen laufen auch bei fehlender Tiefe (z. B. hohe Decken > 5 m).
-- **Speicherformat (`CaptureRecorder.kt`):** Asynchrone JPEG-Kompression (Qualität 92) auf Hintergrund-Thread mit begrenztem Puffer (kein Bitmap-Stau im RAM). Nach Stopp entsteht in `files/captures/Room-<Zeitstempel>/` ein direkt Brush-kompatibles Nerfstudio-Paket (`images/frame_XXXX.jpg`, `transforms.json` mit OpenGL-c2w-Posen und `camera.imageIntrinsics`, `points3d.ply`, `meta.json`). Maximal die letzten 5 Pakete bleiben privat im App-Speicher; die Vorschau-Punktwolke landet wie bisher in `Downloads/Room scans/`.
-- **Offener Test:** Echter Vollraum-Rundgang am Pixel 9 Pro → danach direkter Brush-Vulkan-Lauf auf diesem realen Capture-Paket, um echte Schärfe und den Bedarf an Posen-Feinjustierung (Stufe 3) zu messen.
+- **Auswahl für einen kompletten Scan (`CaptureSet.kt`):** Bis zu 150 Ansichten (`MAX_CAPTURE_FRAMES = 150`), Mindestabstand 14 cm oder 11° Drehung, Geschwindigkeitsfilter (> 0,55 m/s oder > 32°/s verworfen), schneller Laplacian-Schärfe-/Helligkeitsfilter und Schärfe-Ersatz (+25 % schärfer am selben Ort). Ist das 150er-Budget voll, wird für neue Bereiche das redundanteste Paar ausgedünnt — kein Abbruch mehr nach der ersten Ecke. Aufnahmen laufen auch bei fehlender Tiefe (z. B. hohe Decken > 5 m).
+- **Speicherformat (`CaptureRecorder.kt`):** Asynchrone JPEG-Kompression (Qualität 92) auf Hintergrund-Thread mit begrenztem Puffer (kein Bitmap-Stau im RAM). Nach Stopp entsteht in `files/captures/Scan-<Zeitstempel>/` ein direkt Brush-kompatibles Nerfstudio-Paket (`images/frame_XXXX.jpg`, `transforms.json` mit OpenGL-c2w-Posen und `camera.imageIntrinsics`, `points3d.ply`, `meta.json`). Maximal die letzten 5 Pakete bleiben privat im App-Speicher; die Punktwolke liegt heute ebenfalls privat in der App (früher in Downloads).
+- **Offener Test:** Echter Komplett-Rundgang am Pixel 9 Pro → danach direkter Brush-Vulkan-Lauf auf diesem realen Capture-Paket, um echte Schärfe und den Bedarf an Posen-Feinjustierung (Stufe 3) zu messen.
 
 ### Ergebnis Stufe 2: Erster realer 1080p-Capture + Brush-GPU-Lauf auf dem Pixel 9 Pro (2026-12-29)
 
@@ -131,8 +131,8 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
   - Exit 0, keine Vulkan-Fehler. Dauer 518 s (8 min 38 s inkl. erstmaligem 960×540-Autotuning), Akku 39,6 °C → 41,8 °C (+2,2 °C).
   - **Iter 1.000:** 34.026 Splats, **PSNR 21,06 dB / SSIM 0,840**.
   - **Iter 2.000:** 70.781 Splats (10 MB unkomprimierte PLY), **PSNR 21,97 dB / SSIM 0,848**.
-- **Visuelle Auswertung (ungesehene Prüfansichten):** Deutlicher Sprung gegenüber dem v2-CPU-Splat — echte Strukturen, Kanten und mehrere Raumbereiche sauber erkennbar, keine Wattebällchen mehr. Sichtbare Rest-Unschärfen an feinen Details und Randbereichen haben drei klare Ursachen:
-  1. **Geringe Ansichten-Überlappung** (40 Trainingsbilder für einen ganzen Raum sind dünn; Ziel für einen Vollraum: 80–150 Bilder mit höherer Überlappung).
+- **Visuelle Auswertung (ungesehene Prüfansichten):** Deutlicher Sprung gegenüber dem v2-CPU-Splat — echte Strukturen, Kanten und mehrere Bereiche sauber erkennbar, keine Wattebällchen mehr. Sichtbare Rest-Unschärfen an feinen Details und Randbereichen haben drei klare Ursachen:
+  1. **Geringe Ansichten-Überlappung** (40 Trainingsbilder für einen ganzen Scan sind dünn; Ziel für einen Komplettscan: 80–150 Bilder mit höherer Überlappung).
   2. **Rohe ARCore-Posen ohne Feinjustierung:** Leichtes Positions-/Winkelrauschen (1–3 cm / ~0,5°–1°) zwischen Schwenks zwingt Brush zum Weichzeichnen feiner Kanten — genau das bestätigt den hohen Wert von **Stufe 3 (lokales Feature-Matching + Bundle Adjustment)**.
   3. **Splat-Wachstum bei 70k / 2.000 Schritten noch nicht ausgereizt** (PSNR stieg noch weiter an).
 
@@ -190,14 +190,14 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 
 **Roh speichern, bewusst entwickeln:**
 - Jeder Scan behält alle 1080p-Fotos, bis er gelöscht wird. Die frühere Grenze von fünf Paketen ist weg, auch Pause und Tracking-Fehler verwerfen nichts mehr.
-- „Develop“ fragt nach (Wärme, Dauer, Ladekabel) und bietet daneben „Quick preview“ an, solange es noch keinen vollen Raum gibt. Kein Training ohne Tippen.
+- „Develop“ fragt nach (Wärme, Dauer, Ladekabel) und bietet daneben „Quick preview“ an, solange es noch keinen vollen Scan gibt. Kein Training ohne Tippen.
 - Das Entwickeln läuft als Vordergrunddienst in einem eigenen Prozess. Abbrechen beendet den Prozess, damit wirkt es sofort und gibt den Grafikspeicher frei. Stürzt der Grafiktreiber ab, bleibt die App stehen.
-- Ergebnis: `Room-<Zeit>-3d.ply` (oder `-preview.ply`) in Downloads → Room scans, das übliche Gaussian-Splat-Format, auch in anderen Programmen lesbar. Der CPU-Trainer und sein Betrachter sind entfernt. Alte v2-Dateien öffnen weiter, aber nur als Punktwolke.
+- Ergebnis: `Scan-<Zeit>-3d.ply` (früher `-preview.ply`) in der privaten Ablage bzw. im Export, das übliche Gaussian-Splat-Format, auch in anderen Programmen lesbar. Der CPU-Trainer und sein Betrachter sind entfernt. Alte v2-Dateien öffnen weiter, aber nur als Punktwolke.
 
 **3D-Ansicht (`SplatRenderer.kt`, OpenGL ES 3):**
 - Flache, gedrehte Ellipsen mit blickabhängigen Farben bis SH3, von hinten nach vorn gemischt, mit derselben Mip-Formel wie Brush im Training.
 - **Oben ist oben:** ARCore liefert Y nach oben (Schwerkraft). Brush schätzt die Achse aus den Fotos und liegt bei Hochkant falsch, deshalb schreibt `room-develop` `0 1 0` und den Startblick selbst in die Datei.
-- **Stolperstein:** Lädt man SH-Werte als 32-Bit-Float in eine 16-Bit-Textur, bleiben sie im Emulator ohne Fehlermeldung null, der Raum wird grau. Jetzt rechnet die App selbst in Halb-Floats um.
+- **Stolperstein:** Lädt man SH-Werte als 32-Bit-Float in eine 16-Bit-Textur, bleiben sie im Emulator ohne Fehlermeldung null, der Scan wird grau. Jetzt rechnet die App selbst in Halb-Floats um.
 - Umsehen mit einem Finger, gehen mit Joystick, ↑/↓ für die Höhe, zwei Finger zum Ziehen, Reset. Solange sich das Bild bewegt, zeichnet die App gröber, im Stand wieder scharf.
 
 **Aufnahme:** Abstand 0,11 m / 8,5°, weiter höchstens 150 Fotos. Im JVM-Modell eines einminütigen Rundgangs entstehen 80 bis 130 Fotos. Am Pixel noch nicht nachgemessen.
@@ -218,19 +218,19 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - 3D-Ansicht, 250.000 Splats, 900 × 1760, ohne Fenster gemessen, vier Blickrichtungen: 11 bis 53 ms pro Bild im Stand, **8 bis 20 ms in Bewegung**. Laden der Datei 2,7 s.
 - Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
 
-**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Räume größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Raumtest“). Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
+**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Motive größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Scan-Test“). Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
 
-### Zweiter Raum & Blickwinkel-Messung (2026-12-30, Stand PR #412 `2ca9f13f2`)
+### Zweiter Scan & Blickwinkel-Messung (2026-12-30, Stand PR #412 `2ca9f13f2`)
 
-**Neuer Scan (`Room-20261230-130137-240`, anderes Zimmer als am 29.12., kein direkter Zimmervergleich):**
+**Neuer Scan (`Scan-20261230-130137-240`, anderes Motiv als am 29.12., kein direkter Vergleich):**
 - **Aufnahme:** 36,5 s, **47 Fotos** (1920 × 1080, 15 durch schärfere ersetzt, 157 wegen Geschwindigkeit verworfen), 1.928 Punkte, Laufweg 3,34 m in kleinem Bewegungsfeld (0,53 × 0,51 × 0,56 m, max. 59 cm vom Start, 7 von 24 Richtungssektoren).
 - **Develop am Pixel 9 Pro (Preset B, 4.500 Schritte):** **2.281 s (38 min 1 s)**, **239.978 Splats**, 56,6 MB PLY, Akku-Temperatur ~37,2 °C (ohne Kabel). `room-sfm` lief 6,0 s (251 verifizierte Paare, 958 Landmarks, Reprojektionsfehler **4,35 → 0,80 px**, Posenkorrektur Median 1,42 cm, `k1 = +0,0222`).
 - **Speicherbedarf gemessen am Pixel:** Alltags-App `:app-v2` Release 29 MB; ARCore + Scan-UI + 3D-Viewer zusammen < 1 MB; allein der lokale Trainer `libroom_develop.so` braucht **58,5 MB im APK (113 MB entpackt)**.
 
-**Blickwinkel-Schwelle gegen Nebel (gemessen an allen drei gesicherten Scans und beiden fertigen 3D-Räumen):**
+**Blickwinkel-Schwelle gegen Nebel (gemessen an allen drei gesicherten Scans und beiden fertigen 3D-Scans):**
 Für jeden Oberflächenpunkt (`points3d.ply`) wurden zwei Kennzahlen gegen die fertigen 3D-Splats im 20-cm-Umkreis verglichen: reine Fotozahl vs. **verschiedene Blickwinkel mit ≥ 8° Parallaxe** (Winkel zwischen den Sichtstrahlen Kamera → Punkt; reines Drehen auf der Stelle zählt immer als 1). Nebelanteil = Anteil aufgeblähter Splats (> 8 cm) an `(scharfe Splats < 4 cm mit Opazität > 0,2 + aufgeblähte Splats)`.
 
-| Blickwinkel (≥ 8° Parallaxe) | 46-Foto-Raum (29.12.): scharfe Opazität / Nebelanteil / Lücken (<1) | 47-Foto-Raum (30.12.): scharfe Opazität / Nebelanteil / Lücken (<1) |
+| Blickwinkel (≥ 8° Parallaxe) | 46-Foto-Scan (29.12.): scharfe Opazität / Nebelanteil / Lücken (<1) | 47-Foto-Scan (30.12.): scharfe Opazität / Nebelanteil / Lücken (<1) |
 |---|---|---|
 | **0 (fehlt)** | 20,2 / 2,1 % / 0 % (n=58, Rand) | 1,7 / **40,8 %** / **41,9 %** (n=31) |
 | **1 (auch bei 6–9 Rohfotos!)** | 16,2 / 3,7 % / 8,3 % (n=2.021) | 11,6 / **40,3 %** / 12,6 % (n=1.096) |
@@ -238,12 +238,12 @@ Für jeden Oberflächenpunkt (`points3d.ply`) wurden zwei Kennzahlen gegen die f
 | **3 (genug)** | **67,5** / 2,5 % / 4,5 % (n=691) | **169,7** / **0,3 %** / **0,8 %** (n=129) |
 | **4+** | **131,0** / **1,1 %** / **1,3 %** (n=152) | **555,7** / **0,1 %** / **0,0 %** (n=10) |
 
-- **Befund:** Reine Fotozahl trennt scharf und neblig kaum (im 47-Foto-Scan hatten die Sektoren 0°–60° im Median 6–9 Rohfotos aus fast derselben Position, blieben aber bei 1 Blickwinkel und 50–74 % Nebelanteil). Ab **3 verschiedenen Blickwinkeln mit ≥ 8° Parallaxe** springt die scharfe Splat-Dichte in beiden unabhängigen Räumen um das **3- bis 6-Fache** und der Nebel verschwindet (0,3–2,5 %). Im 27-Foto-Scan erreichten nur 3,8 % der Punkte ≥ 3 Blickwinkel, im 46-Foto-Scan 17,0 %, im 47-Foto-Scan 7,2 %.
-- **Festgelegte Schwelle für #416:** `fehlt` = 0, `wenig` = 1–2, `genug` = **≥ 3 Blickwinkel mit ≥ 8° Parallaxe** (inkl. Verdeckungsprüfung über 32×18-Mini-Tiefenkarte je Foto). Im synthetischen 4×5-m-Raum bleibt Drehen im Stand bei 0 % „genug“, während ein normaler Rundgang 76–96 % der anvisierten Wände auf „genug“ bringt.
+- **Befund:** Reine Fotozahl trennt scharf und neblig kaum (im 47-Foto-Scan hatten die Sektoren 0°–60° im Median 6–9 Rohfotos aus fast derselben Position, blieben aber bei 1 Blickwinkel und 50–74 % Nebelanteil). Ab **3 verschiedenen Blickwinkeln mit ≥ 8° Parallaxe** springt die scharfe Splat-Dichte in beiden unabhängigen Scans um das **3- bis 6-Fache** und der Nebel verschwindet (0,3–2,5 %). Im 27-Foto-Scan erreichten nur 3,8 % der Punkte ≥ 3 Blickwinkel, im 46-Foto-Scan 17,0 %, im 47-Foto-Scan 7,2 %.
+- **Festgelegte Schwelle für #416:** `fehlt` = 0, `wenig` = 1–2, `genug` = **≥ 3 Blickwinkel mit ≥ 8° Parallaxe** (inkl. Verdeckungsprüfung über 32×18-Mini-Tiefenkarte je Foto). In der synthetischen 4×5-m-Szene bleibt Drehen im Stand bei 0 % „genug“, während ein normaler Rundgang 76–96 % der anvisierten Wände auf „genug“ bringt.
 
-### Live-Abdeckung im Raum (#416, 2026-12-30)
+### Live-Abdeckung im Scan (#416, 2026-12-30)
 
-Im ersten Geräteversuch (#419) bewegten sich Abdunklung und Schraffur mit den Schwankungen der Tiefenkarte. Falk wählte Konzept C. Die Karte hält jetzt für jeden bestätigten Punkt Ort, Kamerafarbe und Flächennormale am Raumanker fest. Die Normale entsteht aus vier benachbarten Tiefenmessungen. OpenGL ES 3 zeichnet kleine ausgerichtete Flächen und an jeder behaltenen Kamerapose einen 10 cm breiten Rahmen. Beim Durchgehen blendet der Rahmen zwischen 65 und 25 cm Abstand aus. Die aktuelle Tiefe verdeckt Geometrie ab 18 cm Vorsprung. Ohne Tracking verschwinden Flächen und Rahmen. Das Kamerabild startet bei halber Helligkeit und geht mit den ersten Kacheln auf 18 % zurück. Der Schwarzbildtest misst weiter die volle Helligkeit.
+Im ersten Geräteversuch (#419) bewegten sich Abdunklung und Schraffur mit den Schwankungen der Tiefenkarte. Falk wählte Konzept C. Die Karte hält jetzt für jeden bestätigten Punkt Ort, Kamerafarbe und Flächennormale am Scananker fest. Die Normale entsteht aus vier benachbarten Tiefenmessungen. OpenGL ES 3 zeichnet kleine ausgerichtete Flächen und an jeder behaltenen Kamerapose einen 10 cm breiten Rahmen. Beim Durchgehen blendet der Rahmen zwischen 65 und 25 cm Abstand aus. Die aktuelle Tiefe verdeckt Geometrie ab 18 cm Vorsprung. Ohne Tracking verschwinden Flächen und Rahmen. Das Kamerabild startet bei halber Helligkeit und geht mit den ersten Kacheln auf 18 % zurück. Der Schwarzbildtest misst weiter die volle Helligkeit.
 
 - **Sichtbarkeit.** Erst ein erfolgreich geschriebenes JPEG zählt. Ein Foto ohne Tiefe bleibt zum Entwickeln erhalten, belegt aber keine Fläche. Foto und Tiefenkarte haben eigene Brennweiten und Bildmitten. Die Prüfung lässt 5 % Bildrand frei und verwirft streifende oder rückseitige Blicke. Pro 32 × 18 Tiefenraster zählt der nächste gültige Wert je Zelle, mit 18 cm Toleranz. An Kanten kann daher auch eine sichtbare Wand noch blass bleiben.
 - **Blickwinkel.** Jede Marke speichert ihre sichtbaren Fotos als Bitmenge. Eine Fläche wird farbig, sobald es ein Trio mit paarweise mindestens 8° gibt. Für die Suche werden ausreichend getrennte Strahlen verbunden und auf einen gemeinsamen dritten Nachbarn geprüft. Auch spät bestätigte Punkte sehen alle bisherigen Fotos. Vor jedem Austausch muss für jede fertige Marke ein Trio ohne den Kandidaten übrig bleiben. Diese Prüfung wiederholt sich nach dem JPEG-Schreiben, weil inzwischen neue Marken hinzukommen können.
@@ -252,35 +252,35 @@ Im ersten Geräteversuch (#419) bewegten sich Abdunklung und Schraffur mit den S
 
 **Grafikmessung auf dem Pixel 9 Pro** (Stand `ee0764648`, Test-App #421). Der fensterlose GLES3-Test zeichnete einen künstlichen Rundgang bei 1080 × 2160 mit 8.532 Flächen, 150 Rahmen und einer Tiefentextur von 160 × 90. Nach 20 Aufwärmbildern folgten 120 Einzelmessungen einschließlich `glFinish`. Median 1,84 ms, 95. Perzentil 3,92 ms. Das ist der Aufwand für die bereits aufgebaute Geometrie. Kamerabild, Tracking, Kartenaufbau, Abdeckungsberechnung, JPEG-Schreiben und Anzeige auf dem Display fehlen in dieser Messung.
 
-### Den Raum aus der Dunkelheit hervorholen (#416, Nacharbeit am 30.12.)
+### Den Scan aus der Dunkelheit hervorholen (#416, Nacharbeit am 30.12.)
 
 Die erste Geräteprobe zeigte schon bei neun Fotos viele überlappende, schräg stehende Platten. Die Ränder jeder einzelnen Fläche konkurrierten mit den echten Fotorahmen. Auch die gespeicherte Einzelpunktfarbe verdeckte Details. Falk möchte das echte Kamerabild dort sehen, wo die Abdeckung wächst.
 
-Der Sucher zeigt jetzt durchgehend das Kamerabild in voller Auflösung. Die Geometrie am Raumanker steuert ausschließlich die Helligkeit. Ein Tiefendurchgang begrenzt die Beiträge auf die vordere Fläche mit 12 cm Spielraum. Weich auslaufende Flächen bilden zwei getrennte Masken für erfasste und ausreichend abgedeckte Stellen. Pro Kanal zählt das Maximum. Überlappungen hellen dadurch eine Wand nicht mehrfach auf. Lediglich die Masken laufen mit einem Drittel der Breite und Höhe. Bei 1080 × 2160 benötigen sie samt Tiefenpuffer rund 1 MB.
+Der Sucher zeigt jetzt durchgehend das Kamerabild in voller Auflösung. Die Geometrie am Scananker steuert ausschließlich die Helligkeit. Ein Tiefendurchgang begrenzt die Beiträge auf die vordere Fläche mit 12 cm Spielraum. Weich auslaufende Flächen bilden zwei getrennte Masken für erfasste und ausreichend abgedeckte Stellen. Pro Kanal zählt das Maximum. Überlappungen hellen dadurch eine Wand nicht mehrfach auf. Lediglich die Masken laufen mit einem Drittel der Breite und Höhe. Bei 1080 × 2160 benötigen sie samt Tiefenpuffer rund 1 MB.
 
 Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, teilweise erfasste bei 56 %, vollständig erfasste bei 100 %. Nur dünne Linien zwischen nahen, ähnlich ausgerichteten Messpunkten und die tatsächlichen Foto-Rahmen werden darüber gezeichnet. Über größere Tiefensprünge gibt es keine Verbindung. Die PLY behält weiterhin die gemessenen Punktfarben. Der Test mit künstlichem Kamerabild prüft ausdrücklich, dass die Aufnahmefarbe durchscheint, selbst wenn die hinterlegte Punktfarbe völlig anders ist.
 
-**Wiederholung der Grafikmessung am Pixel 9 Pro**, Stand `77770f664`. Gleicher künstlicher Raum und gleiche Auflösung wie oben, jetzt mit Helligkeitsmaske und Netzlinien. Median 2,595 ms und 95. Perzentil 4,432 ms über 120 Bilder. Die Bildtests für gleichmäßige Helligkeit, Farbe, Linien, Lücken, Verdeckung und Rahmen liefen auf dem Pixel und im Emulator erfolgreich. Die Beurteilung im echten Zimmer steht noch aus.
+**Wiederholung der Grafikmessung am Pixel 9 Pro**, Stand `77770f664`. Gleiche künstliche Szene und gleiche Auflösung wie oben, jetzt mit Helligkeitsmaske und Netzlinien. Median 2,595 ms und 95. Perzentil 4,432 ms über 120 Bilder. Die Bildtests für gleichmäßige Helligkeit, Farbe, Linien, Lücken, Verdeckung und Rahmen liefen auf dem Pixel und im Emulator erfolgreich. Die Beurteilung im echten Motiv steht noch aus.
 
 ### Ein Netz, das auf den Gegenständen liegt (#416, zweite Nacharbeit am 30.12.)
 
-**Falks Befund:** Blasen um Gegenstände und frei im Raum, das Netz liegt nicht auf den Dingen, der Moment eines Fotos ist kaum zu merken. Die Fotorahmen im Raum braucht er nicht.
+**Falks Befund:** Blasen um Gegenstände und frei im Scan, das Netz liegt nicht auf den Dingen, der Moment eines Fotos ist kaum zu merken. Die Fotorahmen im Scan braucht er nicht.
 
-**Messung an seinem Scan** (150 Fotos, 12.823 Live-Punkte). Vergleichsmaß war der daraus entwickelte 3D-Raum, dessen Tiefe zwischen verschiedenen Fotos im Median auf 3,4 cm übereinstimmt.
+**Messung an seinem Scan** (150 Fotos, 12.823 Live-Punkte). Vergleichsmaß war der daraus entwickelte 3D-Scan, dessen Tiefe zwischen verschiedenen Fotos im Median auf 3,4 cm übereinstimmt.
 
 - Die Live-Punkte lagen im Median 12 cm daneben, jeder zehnte über 37 cm. Das gilt auch mitten auf glatten Wänden, nicht nur an Kanten.
 - Ursache: Ein Punkt entstand aus zwei Tiefenbildern und blieb dann für immer so stehen. Ein einzelnes geglättetes ARCore-Tiefenbild ist so ungenau, aber aus jedem Blickwinkel anders. Mittelt man 12 oder mehr Punkte derselben Stelle, sinkt der Fehler von 13 auf 4 bis 5 cm.
 - Die sichtbaren Blasen waren die runden Flächen je Punkt (bis 23 cm Radius) an falschen Orten, dazu die verrauschte Live-Tiefe als Verdeckungsprüfung.
 
-**Neuer Aufbau** (`RoomFusion`, `FusionWorker`, `LiveMesh`): Alle Tiefenbilder fließen in ein Volumen aus 4-cm-Würfeln (TSDF), daraus entsteht mit Surface Nets eine geschlossene Fläche. Tiefenkanten zählen nicht, lose Stücke unter etwa 0,1 m² bleiben unsichtbar, leer gemessene Stellen verschwinden wieder. Im Stand wird nicht gemittelt, sonst verfestigt sich derselbe Fehler. Das Netz verdeckt sich selbst, die Live-Tiefe wird zum Zeichnen nicht mehr gebraucht. Die Helligkeit kommt aus Abdeckungsproben alle 16 cm (`Mark`), weich dazwischen. Schmale Säume um Gegenstände schließt eine Unschärfe der Maske. Eine Probe mit genügend Blickwinkeln bleibt fertig, auch wenn die Fläche noch etwas wandert, denn ihre Ersatzfotos können schon verworfen sein.
+**Neuer Aufbau** (`ScanFusion`, `FusionWorker`, `LiveMesh`): Alle Tiefenbilder fließen in ein Volumen aus 4-cm-Würfeln (TSDF), daraus entsteht mit Surface Nets eine geschlossene Fläche. Tiefenkanten zählen nicht, lose Stücke unter etwa 0,1 m² bleiben unsichtbar, leer gemessene Stellen verschwinden wieder. Im Stand wird nicht gemittelt, sonst verfestigt sich derselbe Fehler. Das Netz verdeckt sich selbst, die Live-Tiefe wird zum Zeichnen nicht mehr gebraucht. Die Helligkeit kommt aus Abdeckungsproben alle 16 cm (`Mark`), weich dazwischen. Schmale Säume um Gegenstände schließt eine Unschärfe der Maske. Eine Probe mit genügend Blickwinkeln bleibt fertig, auch wenn die Fläche noch etwas wandert, denn ihre Ersatzfotos können schon verworfen sein.
 
 **Wichtigster Kniff:** Zu kurz gemessene Tiefe muss die Wand genauso weit nach vorn ziehen wie zu lang gemessene nach hinten. Mit dem üblichen Abschneiden hinter der Fläche wanderten Wände 11 cm nach hinten und nur 68 % der Flächen schlossen sich. Mit doppelter Reichweite dahinter: keine Verschiebung, 95 %, Fehler im Median 6 statt 11 cm.
 
-**Woher diese Zahlen stammen:** aus einer Simulation. Kameraweg und Tiefe kommen aus Falks entwickeltem Raum, darauf liegt künstlicher, räumlich und zeitlich zusammenhängender Fehler, etwas stärker als am echten Scan gemessen. Echte ARCore-Tiefe war bis dahin nie gespeichert worden. Debug-Builds legen sie jetzt als `depth.bin.gz` neben die Fotos, sie geht nicht an den PC und verschwindet mit dem Scan.
+**Woher diese Zahlen stammen:** aus einer Simulation. Kameraweg und Tiefe kommen aus Falks entwickeltem Scan, darauf liegt künstlicher, räumlich und zeitlich zusammenhängender Fehler, etwas stärker als am echten Scan gemessen. Echte ARCore-Tiefe war bis dahin nie gespeichert worden. Debug-Builds legen sie jetzt als `depth.bin.gz` neben die Fotos, sie geht nicht an den PC und verschwindet mit dem Scan.
 
 **Offen:** Fensterglas bleibt lückenhaft. Rohe Tiefe und 18-cm-Prüfung klärt der nächste Abschnitt.
 
-**Pixel 9 Pro**, Debug-Build, künstlicher Raum 6 × 6 × 2,8 m, 80.180 Ecken: ein Tiefenbild einrechnen 18 ms (95 %: 23 ms), neues Netz 54 ms (85 ms), beides neben der Kamera auf eigenem Thread. Zeichnen bei 1080 × 2160 3,0 ms (6,4 ms). Der Grafiktreiber des Pixels lehnte einen Shader ab, den der Emulator annahm (Variable mit dem Namen der eingebauten Funktion `step`).
+**Pixel 9 Pro**, Debug-Build, künstliche Szene 6 × 6 × 2,8 m, 80.180 Ecken: ein Tiefenbild einrechnen 18 ms (95 %: 23 ms), neues Netz 54 ms (85 ms), beides neben der Kamera auf eigenem Thread. Zeichnen bei 1080 × 2160 3,0 ms (6,4 ms). Der Grafiktreiber des Pixels lehnte einen Shader ab, den der Emulator annahm (Variable mit dem Namen der eingebauten Funktion `step`).
 
 ### Echte Tiefe ausgewertet, Pause, 300 Fotos (#416, dritte Nacharbeit am 30.12.)
 
@@ -295,14 +295,14 @@ Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, tei
 | Netz nur aus geglätteter Tiefe | 4,1 cm (jeder zehnte über 20 cm) | 3,1 cm | 98,6 % |
 | **Netz, rohe Tiefe vierfach gewichtet** | **3,6 cm** (über 17 cm) | 2,6 cm | 98,6 % |
 
-- **Falle:** Gegen den entwickelten Raum gemessen lag die Tiefe scheinbar 7 cm zu weit weg. Der Splat-Raum selbst liegt aber 2 bis 3 cm zu nah. Für Tiefenfehler nie den Splat-Raum als Maß nehmen.
+- **Falle:** Gegen den entwickelten Scan gemessen lag die Tiefe scheinbar 7 cm zu weit weg. Das Splat-Volumen selbst liegt aber 2 bis 3 cm zu nah. Für Tiefenfehler nie das Splat-Volumen als Maß nehmen.
 - **18-cm-Prüfung bleibt.** Das Handy stuft 35 % der Flächen als „genug“ ein, mit perfekter Tiefe wären es 36 %, je rund 6 % sind in beide Richtungen falsch. Zwei Drittel der Flächen mit „wenig“ haben fünf oder mehr Fotos, aber alle von fast derselben Stelle.
 
-**Pause:** keine Fotos, sonst bleibt der Sucher. Das Kamerabild ist voll hell, kräftig gelb liegt über allem ohne Foto (auch über noch nicht Gemessenem, sonst sähe es fertig aus), blasser gelb über Flächen mit zu wenigen Blickwinkeln. Fertiges bleibt frei. Der Grundriss links oben bleibt stehen. Fensterscheiben können gelb bleiben, dort misst ARCore keine Tiefe. Zurück setzt fort statt den Scan zu beenden. Wer mit gesenktem Handy zur Lücke geht, verliert den Scan nicht mehr durch die 1-m-Sprungprüfung. Zuerst zeigte die Pause ein 3D-Modell des Raums von oben. Falk fand die gelben Stellen darin schwer, deshalb entfernt (letzter Stand mit Modell: `fb9f2d6a6`).
+**Pause:** keine Fotos, sonst bleibt der Sucher. Das Kamerabild ist voll hell, kräftig gelb liegt über allem ohne Foto (auch über noch nicht Gemessenem, sonst sähe es fertig aus), blasser gelb über Flächen mit zu wenigen Blickwinkeln. Fertiges bleibt frei. Der Grundriss links oben bleibt stehen. Fensterscheiben können gelb bleiben, dort misst ARCore keine Tiefe. Zurück setzt fort statt den Scan zu beenden. Wer mit gesenktem Handy zur Lücke geht, verliert den Scan nicht mehr durch die 1-m-Sprungprüfung. Zuerst zeigte die Pause ein 3D-Modell des Scans von oben. Falk fand die gelben Stellen darin schwer, deshalb entfernt (letzter Stand mit Modell: `fb9f2d6a6`).
 
 **Limit 300:** Danach „Photos 300 · Full“, kein Aufleuchten mehr. Still getauscht wird weiter, damit dunkle Stellen noch fertig werden können. Der PC-Dienst nahm höchstens 220 Dateien an, jetzt 600.
 
-### Was die Qualität des fertigen Raums bestimmt (30.12., derselbe Scan, 150 Fotos)
+### Was die Qualität des fertigen Scans bestimmt (30.12., derselbe Scan, 150 Fotos)
 
 Zorin-PC, jedes achte Foto (19) zurückgehalten und danach verglichen, PSNR und SSIM bei 960 × 540:
 
@@ -338,12 +338,12 @@ Dieselbe Prüfung mit 38 zurückgehaltenen Fotos, alle Läufe 1920 px. „Dicht�
 - **Fotos entscheiden weiter zuerst:** Doppelt so viele bringen 2,9 dB, noch kein Zeichen von Sättigung. Mehr als 300 zu erlauben lohnt sich also vermutlich, gemessen ist es nicht.
 - **Viele Splats lohnen sich erst mit vielen Fotos:** 1,3 dB mehr als Medium, beim Scan mit 150 Fotos war es nichts.
 - **Dichtere Startpunkte bringen nichts.** Brush verdichtet selbst. Nicht weiterverfolgen; die Tiefenbilder nützen dem Mesh, nicht den Splats.
-- **Grenze 1 Mio.:** kostet 0,1 dB, dafür öffnet das Handy den Raum. Am Pixel 9 Pro: 254 MB Java-Heap (`largeHeap` nötig, sonst sind 256 MB die Grenze), in Bewegung 31 ms je Bild, also rund 30 Bilder/s statt 60.
+- **Grenze 1 Mio.:** kostet 0,1 dB, dafür öffnet das Handy den Scan. Am Pixel 9 Pro: 254 MB Java-Heap (`largeHeap` nötig, sonst sind 256 MB die Grenze), in Bewegung 31 ms je Bild, also rund 30 Bilder/s statt 60.
 - Zeiten ohne Ausrichten (rund 20 s). Während „viele Splats, kurz“ lief nebenher ein Build, die Dauer ist deshalb zu hoch.
 
 ### Die Browser-Ansicht verdeckt den Unterschied (30.12.)
 
-Falk sah in den vier Räumen im Browser „Wolken“, bei „länger“ und „Maximum“ mehr als bei „heute“. Ein Teil davon entsteht erst in `viewer.html`. Gemessen mit dem Shader der Seite an 13 Fotostellen (Trainingsfotos, also nur für den Vergleich der Darstellung, PSNR bei 960 × 540):
+Falk sah in den vier Scans im Browser „Wolken“, bei „länger“ und „Maximum“ mehr als bei „heute“. Ein Teil davon entsteht erst in `viewer.html`. Gemessen mit dem Shader der Seite an 13 Fotostellen (Trainingsfotos, also nur für den Vergleich der Darstellung, PSNR bei 960 × 540):
 
 | Darstellung | halb | heute | länger | Maximum |
 |---|---:|---:|---:|---:|
@@ -354,7 +354,7 @@ Falk sah in den vier Räumen im Browser „Wolken“, bei „länger“ und „M
 - **Schleier:** Brush zeichnet mit Linsenmodell keine Splats, deren Mitte außerhalb der Bilddiagonale (plus 5 %) liegt. Beim Training stören sie deshalb nie, die Seite zeichnet sie aber als große Schleier. Abhilfe ist eine Zeile im Vertex-Shader: `if(length(p.xy)>tan(1.05*length(atan(.5*screen/focal)))*p.z)return;`
 - **Farben:** Die Seite nutzt nur die Grundfarbe (`f_dc`). Ohne die 45 `f_rest`-Werte landen alle Qualitäten bei rund 23 dB und sehen fast gleich aus. Machbar ohne Ruckeln: ein eigener Durchgang rechnet je Splat eine Farbe aus, nur wenn sich der Standort ändert (60 Bilder/s bei zusammen 1,3 Mio. Splats, RX 9070 XT).
 - Echte Wolken bleiben, wo Fotos fehlen. Abseits der Fotostellen ist deshalb jede Qualität schwächer.
-- Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/raumscan-vergleich`, Dienst `raumscan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Falk hat sich am 30.12. für drei Stufen entschieden (#434). Mit der Abnahme von #421 samt Dienst und Testräumen `20261230-1701…` bis `1704…` entfernen.
+- Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/scan-vergleich`, Dienst `scan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Falk hat sich am 30.12. für drei Stufen entschieden (#434). Mit der Abnahme von #421 samt Dienst und Testscans `20261230-1701…` bis `1704…` entfernen.
 
 ### Wolken an Stellen ohne Fotos entfernen (#444, 30.12.)
 
@@ -372,7 +372,7 @@ Geprüft an zwei echten Scans (150 und 300 Fotos, jedes achte Foto zurückgehalt
 | **300 / Maximum** | **500 / 1M** | −0,0009 (−0,0522) dB | +0,0003 dB | **23,4 %** |
 
 - **Sichtprüfung abseits der Fotostellen (65 cm seitlich, ±26° gekippt, 110° FOV, nur Splats):** Große farbige Wolken und Schleier verschwinden sichtbar; weder auf zurückgehaltenen Fotos noch an Wänden oder Decken entstehen neue Löcher.
-- **Grenzen:** Wolken, die von mindestens einem Foto frei gesehen werden, bleiben. Ein einzelner dichter Schwebesplat kann im 64×36-Raster eine Wand dahinter verdecken, falls sie in keinem anderen Foto frei liegt. Bereits entwickelte Räume bleiben unverändert, bis sie neu entwickelt werden.
+- **Grenzen:** Wolken, die von mindestens einem Foto frei gesehen werden, bleiben. Ein einzelner dichter Schwebesplat kann im 64×36-Raster eine Wand dahinter verdecken, falls sie in keinem anderen Foto frei liegt. Bereits entwickelte Scans bleiben unverändert, bis sie neu entwickelt werden.
 
 ### Die Web-Ansicht läuft am Pixel in einer WebView (31.12., #463)
 

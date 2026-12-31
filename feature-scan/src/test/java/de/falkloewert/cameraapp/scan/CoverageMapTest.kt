@@ -5,8 +5,8 @@ import java.nio.ByteOrder
 import org.junit.Assert.*
 import org.junit.Test
 
-class RoomMapTest {
-    private val map = RoomMap()
+class CoverageMapTest {
+    private val map = CoverageMap()
     private val start = Point(0f, 0f, 0f)
     private val ahead = Point(0f, 0f, -1f)
     private val wall = Point(0f, 0f, -2f)
@@ -25,16 +25,16 @@ class RoomMapTest {
             assertFalse(map.begin(it + 2L, start.copy(x = jitter), ahead))
         }
         assertTrue(map.begin(1000, start.copy(x = .02f), ahead))
-        assertEquals(RoomMap.Sample.STEP, map.sample)
-        val turned = RoomPose(start, .04f, 0f).forward
+        assertEquals(CoverageMap.Sample.STEP, map.sample)
+        val turned = ScanPose(start, .04f, 0f).forward
         assertTrue(map.begin(1001, start.copy(x = .02f), turned))
-        assertEquals(RoomMap.Sample.PAN, map.sample)
+        assertEquals(CoverageMap.Sample.PAN, map.sample)
         map.interrupt()
         assertTrue(map.begin(1002, start.copy(x = .02f), turned))
     }
 
     @Test fun patchesMoveVanishAndRespectTheBudget() {
-        val small = RoomMap(2)
+        val small = CoverageMap(2)
         small.apply(PatchChange(1, wall, back))
         small.apply(PatchChange(1, wall.copy(z = -2.02f), back))
         assertEquals(-2.02f, small.marks.single().point.z)
@@ -78,11 +78,11 @@ class RoomMapTest {
     @Test fun centerUsesTheFrontPatchAndFindsCloseWalls() {
         val identity = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
         assertNull(centerLevel(emptyList(), identity))
-        val far = RoomMap.Mark(wall)
+        val far = CoverageMap.Mark(wall)
         map.coverage.onPhotoKept(photo(0, 0f), null, listOf(far))
         assertEquals(CoverageLevel.FEW, centerLevel(listOf(far), identity))
-        val near = RoomMap.Mark(Point(.1f, .05f, -.6f))
+        val near = CoverageMap.Mark(Point(.1f, .05f, -.6f))
         assertEquals(CoverageLevel.MISSING, centerLevel(listOf(far, near), identity))
-        assertNull(centerLevel(listOf(RoomMap.Mark(Point(1f, 0f, -2f))), identity))
+        assertNull(centerLevel(listOf(CoverageMap.Mark(Point(1f, 0f, -2f))), identity))
     }
 }

@@ -78,12 +78,12 @@ fn parse_all_flags(args: &[String], flag: &str) -> Vec<String> {
 
 fn print_usage() {
     eprintln!(
-        "room-companion — develop and view 3D room scans on your computer\n\n\
+        "room-companion — develop and view 3D scans on your computer\n\n\
          Commands:\n  \
            serve  [--port 7420] [--web-port 7421] [--bind 0.0.0.0] [--worker <path>] [--data-dir <dir>]\n  \
            pair   [--port 7420] [--host <ip> ...] [--data-dir <dir>]\n  \
            forget [--data-dir <dir>]\n  \
-           view   <Room-...-3d.ply>"
+           view   <Scan-...-3d.ply>"
     );
 }
 
@@ -166,7 +166,7 @@ fn run_serve(data_dir: &Path, port: u16, rest: &[String]) {
         paired_count
     );
     println!("TLS SHA-256: {}", handle.cert_fingerprint_hex);
-    println!("Rooms are kept in {}", storage_dir.join("rooms").display());
+    println!("Scans are kept in {}", storage_dir.join("rooms").display());
     let web_port: u16 = parse_flag(rest, "--web-port")
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_WEB_PORT);

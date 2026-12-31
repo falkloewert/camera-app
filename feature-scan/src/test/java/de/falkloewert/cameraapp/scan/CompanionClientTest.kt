@@ -16,7 +16,7 @@ class CompanionClientTest {
         val fp = "a".repeat(64)
         val code = "0123456789abcdef0123456789abcdef"
         val uri = PairingUri.parse(
-            "roomscan://pair?hosts=192.168.1.10,100.64.1.2&port=7420&fp=$fp&code=$code&name=Falk%20PC",
+            "scan3d://pair?hosts=192.168.1.10,100.64.1.2&port=7420&fp=$fp&code=$code&name=Falk%20PC",
         )
         assertNotNull(uri)
         assertEquals(listOf("192.168.1.10", "100.64.1.2"), uri!!.hosts)
@@ -24,15 +24,17 @@ class CompanionClientTest {
         assertEquals(fp, uri.fingerprintSha256)
         assertEquals(code, uri.code)
         assertEquals("Falk PC", uri.name)
+        // Links from older computers still work.
+        assertNotNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=$code"))
 
         // Missing or bad fingerprint must be rejected (no unpinned pairing allowed).
-        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&code=$code"))
-        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&fp=1234&code=$code"))
+        assertNull(PairingUri.parse("scan3d://pair?hosts=192.168.1.10&port=7420&code=$code"))
+        assertNull(PairingUri.parse("scan3d://pair?hosts=192.168.1.10&port=7420&fp=1234&code=$code"))
         // Wrong scheme, bad port, short code, empty host rejected.
         assertNull(PairingUri.parse("https://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=$code"))
-        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=99999&fp=$fp&code=$code"))
-        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=short"))
-        assertNull(PairingUri.parse("roomscan://pair?hosts=&port=7420&fp=$fp&code=$code"))
+        assertNull(PairingUri.parse("scan3d://pair?hosts=192.168.1.10&port=99999&fp=$fp&code=$code"))
+        assertNull(PairingUri.parse("scan3d://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=short"))
+        assertNull(PairingUri.parse("scan3d://pair?hosts=&port=7420&fp=$fp&code=$code"))
     }
 
     @Test
@@ -48,7 +50,7 @@ class CompanionClientTest {
 
     @Test
     fun packCaptureZipIncludesOnlySafeCaptureFilesAndExcludesMeta() {
-        val cap = temp.newFolder("Room-20261230-140000-001")
+        val cap = temp.newFolder("Scan-20261230-140000-001")
         File(cap, "transforms.json").writeText("{}")
         File(cap, "points3d.ply").writeText("ply\nend_header\n")
         File(cap, "meta.json").writeText("{\"private\":true}")

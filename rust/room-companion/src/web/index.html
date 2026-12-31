@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Room scans</title>
+<title>3D scans</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round' d='M12 5l6 3.5v7L12 19l-6-3.5v-7zM6 8.5l6 3.5 6-3.5M12 12v7'/%3E%3C/svg%3E">
 <style>
 @font-face{font-family:"Roboto Flex";src:url(/font.ttf);font-weight:100 1000;font-display:swap}
@@ -89,7 +89,7 @@ dialog section{display:grid;gap:8px}
 <body>
 <main>
   <header class="bar">
-    <div><h1>Room scans</h1><p class="soft" id="computer">&nbsp;</p></div>
+    <div><h1>3D scans</h1><p class="soft" id="computer">&nbsp;</p></div>
     <button id="add">Pair phone</button>
   </header>
   <section class="card" id="phones" aria-label="Phones"></section>
@@ -110,7 +110,7 @@ dialog section{display:grid;gap:8px}
 <dialog id="pair" aria-labelledby="pair-title"><div>
   <h2 id="pair-title">Pair phone</h2>
   <div id="qr"></div>
-  <p class="soft">In the Room scan app, tap “Pair computer” and point the camera at this code. <span class="num" id="left"></span></p>
+  <p class="soft">In the 3D scan app, tap “Pair computer” and point the camera at this code. <span class="num" id="left"></span></p>
   <div class="bar"><button class="quiet" id="copy">Copy link</button><button data-close>Close</button></div>
 </div></dialog>
 
@@ -206,7 +206,7 @@ function drawRooms(rooms,free){
   $('rooms').replaceChildren(...rooms.map(r=>{
     const date=taken(r.stamp),name=r.name||date,failed=r.last_run?.state==='failed';
     const tile=r.room_bytes
-      ?el('a',{className:'open',href:'/room/'+r.stamp,ariaLabel:'Open in 3D, '+name},photo(r))
+      ?el('a',{className:'open',href:'/scan/'+r.stamp,ariaLabel:'Open in 3D, '+name},photo(r))
       :el('button',{className:'open',ariaLabel:'Details, '+name,onclick:()=>details(r.stamp)},photo(r));
     return el('article',{className:'room'},tile,el('div',{className:'about'},
       el('div',{},el('strong',{textContent:name}),
@@ -268,7 +268,7 @@ const details=stamp=>attempt(async()=>{
   const buttons=el('div',{className:'bar'},
     el('button',{className:'danger',textContent:'Delete scan',onclick:()=>ask()}),
     el('div',{className:'bar'},el('button',{className:'quiet',textContent:'Close',onclick:close}),
-      room.room_bytes?el('a',{className:'button main',href:'/room/'+stamp,textContent:'Open in 3D'}):null));
+      room.room_bytes?el('a',{className:'button main',href:'/scan/'+stamp,textContent:'Open in 3D'}):null));
   const ask=()=>{
     const keep=el('button',{className:'quiet',textContent:'Keep',onclick:()=>question.replaceWith(buttons)});
     const question=el('section',{},el('p',{textContent:`Delete ${room.room_bytes?'photos and 3D view':'the photos'} (${size(total(room))}) from this computer? Nothing changes on your phone.`}),
@@ -276,7 +276,7 @@ const details=stamp=>attempt(async()=>{
     buttons.replaceWith(question);keep.focus();question.scrollIntoView({block:'nearest'});
   };
   // Saved when leaving the field, also by closing.
-  const name=el('input',{value:room.name||'',placeholder:'Living room',maxLength:80,autocomplete:'off'});
+  const name=el('input',{value:room.name||'',placeholder:'Garden tree',maxLength:80,autocomplete:'off'});
   const rename=()=>attempt(async()=>{
     const wanted=name.value.trim();
     if(wanted===(room.name||''))return;
@@ -326,7 +326,7 @@ async function refresh(){
 }
 async function loop(){
   if(!document.hidden){
-    try{await refresh()}catch{$('computer').textContent='Not running. Start room-companion on this computer.';$('now').hidden=true}
+    try{await refresh()}catch{$('computer').textContent='Not running. Start the companion on this computer.';$('now').hidden=true}
     tickPairing();
   }
   setTimeout(loop,1000);

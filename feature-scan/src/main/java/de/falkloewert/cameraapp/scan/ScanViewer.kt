@@ -79,8 +79,8 @@ internal fun ScanScreen(
             }
         }
         Text(entry?.let(::scanDate) ?: stringResource(R.string.sketch), style = MaterialTheme.typography.titleMedium)
-        if (entry?.room != null) {
-            Room(library, entry, Modifier.weight(1f).fillMaxWidth())
+        if (entry?.model != null) {
+            ScanModel(library, entry, Modifier.weight(1f).fillMaxWidth())
         } else {
             Sketch(points, library.coverage, Modifier.weight(1f).fillMaxWidth())
         }
@@ -101,7 +101,7 @@ internal fun ScanScreen(
                 develop = { preset, remote -> develop(entry, preset, remote) },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val splatsUri = entry.room
+                val splatsUri = entry.model
                 if (splatsUri != null) {
                     TextButton(onClick = { share(splatsUri) }, enabled = !busy) { Text(stringResource(R.string.share)) }
                 }
@@ -163,7 +163,7 @@ internal fun DevelopPanel(
         return
     }
     if (entry.photos == 0) return
-    val again = entry.room != null
+    val again = entry.model != null
     if (!again && companion == null) {
         Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
         return
@@ -200,7 +200,7 @@ internal fun DevelopPanel(
         LaunchedEffect(pcReady, entry.photos) {
             if (pcReady.variants) {
                 available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { CompanionClient.variants(pcReady, entry.stamp, java.io.File(files, "captures/Room-${entry.stamp}")) }.getOrNull()
+                    runCatching { CompanionClient.variants(pcReady, entry.stamp, ScanStore.captureDir(files, entry.stamp)) }.getOrNull()
                 }
                 failed = available == null
             }

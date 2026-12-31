@@ -40,6 +40,27 @@ class ScanImportTest {
         assertEquals("image", folder.root.resolve("files/$image").readText())
     }
 
+    @Test fun acceptsTheNewScanPrefixToo() {
+        val newImage = "captures/Scan-20261230-100000-001/images/frame_0001.jpg"
+        val newResult = "scans/Scan-20261230-100000-001-3d.ply"
+        val dir = folder.newFolder("inbox", "staging")
+        for ((name, data) in listOf(newImage to "image", newResult to "result")) {
+            val file = dir.resolve(name)
+            file.parentFile?.mkdirs()
+            file.writeText(data)
+        }
+        dir.resolve("manifest").writeText(
+            listOf(newImage, newResult).joinToString("") { name ->
+                "${ScanImport.sha256(dir.resolve(name))}  $name\n"
+            },
+        )
+        val key = ScanImport.sha256(dir.resolve("manifest"))
+        check(dir.renameTo(dir.resolveSibling("$key.ready")))
+        receive()
+        assertEquals("image", folder.root.resolve("files/$newImage").readText())
+        assertEquals("result", folder.root.resolve("files/$newResult").readText())
+    }
+
     @Test fun damagedResultLeavesBothSourceFilesAndNoReceipt() {
         val key = stage()
         folder.root.resolve("inbox/$key.ready/$result").writeText("broken")

@@ -35,8 +35,8 @@ private const val SHORT_SIDE = 900
 private const val SETTLE_MS = 120L
 
 @Composable
-internal fun Room(library: ScanLibrary, entry: SavedScan, modifier: Modifier) {
-    val loaded by produceState<Result<SplatCloud>?>(null, entry.room) {
+internal fun ScanModel(library: ScanLibrary, entry: SavedScan, modifier: Modifier) {
+    val loaded by produceState<Result<SplatCloud>?>(null, entry.model) {
         value = null
         value = library.splats(entry)
     }
@@ -56,7 +56,7 @@ internal fun Walk(cloud: SplatCloud, modifier: Modifier) {
     var pose by remember(cloud) { mutableStateOf(cloud.entrance) }
     var stick by remember { mutableStateOf(Offset.Zero) }
     var rise by remember { mutableFloatStateOf(0f) }
-    fun move(next: RoomPose) { pose = next.copy(eye = cloud.bounds.clamp(next.eye)) }
+    fun move(next: ScanPose) { pose = next.copy(eye = cloud.bounds.clamp(next.eye)) }
 
     val moving = stick != Offset.Zero || rise != 0f
     LaunchedEffect(moving, cloud) {
@@ -83,7 +83,7 @@ internal fun Walk(cloud: SplatCloud, modifier: Modifier) {
 }
 
 /** One finger looks around, two fingers drag the room and pinch to move into it. What is touched stays under the finger. */
-private suspend fun PointerInputScope.explore(pose: () -> RoomPose, move: (RoomPose) -> Unit) = awaitEachGesture {
+private suspend fun PointerInputScope.explore(pose: () -> ScanPose, move: (ScanPose) -> Unit) = awaitEachGesture {
     awaitFirstDown()
     do {
         val event = awaitPointerEvent()
@@ -101,7 +101,7 @@ private suspend fun PointerInputScope.explore(pose: () -> RoomPose, move: (RoomP
 }
 
 @Composable
-private fun SplatView(cloud: SplatCloud, pose: RoomPose, modifier: Modifier) {
+private fun SplatView(cloud: SplatCloud, pose: ScanPose, modifier: Modifier) {
     key(cloud) {
         AndroidView(
             modifier = modifier,
@@ -113,7 +113,7 @@ private fun SplatView(cloud: SplatCloud, pose: RoomPose, modifier: Modifier) {
 }
 
 @SuppressLint("ViewConstructor") // Never comes from a layout file.
-private class SplatSurface(context: android.content.Context, cloud: SplatCloud, start: RoomPose) : GLSurfaceView(context) {
+private class SplatSurface(context: android.content.Context, cloud: SplatCloud, start: ScanPose) : GLSurfaceView(context) {
     private val renderer = SplatRenderer(cloud, start) { requestRender() }
 
     private val settle = Runnable {
@@ -134,7 +134,7 @@ private class SplatSurface(context: android.content.Context, cloud: SplatCloud, 
         }
     }
 
-    fun look(pose: RoomPose) {
+    fun look(pose: ScanPose) {
         if (pose == renderer.pose) return
         renderer.pose = pose
         renderer.moving = true

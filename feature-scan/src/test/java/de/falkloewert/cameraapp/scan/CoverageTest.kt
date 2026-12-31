@@ -15,16 +15,16 @@ class CoverageTest {
     private fun pose(x: Float) = LensPose(eye.copy(x = x), Point(1f, 0f, 0f), Point(0f, 1f, 0f), Point(0f, 0f, 1f))
     private fun photo(id: Int, x: Float) = CoveragePhoto(id, pose(x), k, depth)
 
-    private fun confirm(map: RoomMap) {
+    private fun confirm(map: CoverageMap) {
         assertNotNull(map.apply(PatchChange(1, wall, Point(0f, 0f, 1f))))
     }
 
     @Test fun pivotAndSmallBaselinesDoNotFillWallButThreePairwiseAnglesDoInAnyOrder() {
         for (xs in listOf(listOf(0f, -.4f, .4f), listOf(.4f, -.4f, 0f))) {
             val tracker = CoverageTracker()
-            val m = RoomMap.Mark(wall)
+            val m = CoverageMap.Mark(wall)
             repeat(6) { i ->
-                val rotated = RoomPose(eye, .035f * i, 0f)
+                val rotated = ScanPose(eye, .035f * i, 0f)
                 val p = LensPose(eye, rotated.right, rotated.up, Point(-rotated.forward.x, 0f, -rotated.forward.z))
                 tracker.onPhotoKept(photo(i, 0f).copy(pose = p), null, listOf(m))
             }
@@ -38,7 +38,7 @@ class CoverageTest {
     }
 
     @Test fun missingOrCloserDepthAndWrongCropsDoNotCount() {
-        val m = RoomMap.Mark(wall)
+        val m = CoverageMap.Mark(wall)
         val ph = photo(0, 0f)
         assertTrue(CoverageModel.sees(ph, m))
         assertFalse(CoverageModel.sees(ph.copy(depth = null), m))
@@ -54,7 +54,7 @@ class CoverageTest {
     }
 
     @Test fun fullBudgetAndSharperDuplicateCannotRemoveEssentialView() {
-        val map = RoomMap()
+        val map = CoverageMap()
         val selector = CaptureSelector(3)
         for (x in listOf(-.4f, 0f, .4f)) {
             val decision = selector.evaluate(0, pose(x), k, sharp) as CaptureDecision.Keep
@@ -73,7 +73,7 @@ class CoverageTest {
     }
 
     @Test fun failedJpegRestoresOldFrameAndSuccessfulReplacementClearsVisibility() {
-        val map = RoomMap()
+        val map = CoverageMap()
         confirm(map)
         val selector = CaptureSelector()
         fun keep(quality: Float, written: Boolean, d: MiniDepth?) {
@@ -91,7 +91,7 @@ class CoverageTest {
     }
 
     @Test fun replacementAcrossAllSlotsPreservesCompletedWallAndUpdatesFrames() {
-        val map = RoomMap()
+        val map = CoverageMap()
         confirm(map)
         val selector = CaptureSelector()
         val last = MAX_CAPTURE_FRAMES - 1
@@ -118,7 +118,7 @@ class CoverageTest {
     }
 
     @Test fun newPointWhileWritingCanVetoReplacement() {
-        val map = RoomMap()
+        val map = CoverageMap()
         val selector = CaptureSelector(3)
         for (x in listOf(-.4f, 0f, .4f)) {
             val pick = selector.evaluate(0, pose(x), k, sharp) as CaptureDecision.Keep
@@ -136,7 +136,7 @@ class CoverageTest {
     @Test fun emptySectorStaysOpenUntilItsOwnWallHasThreeViews() {
         val survey = Survey()
         survey.aim(eye, wall)
-        val marks = List(5) { RoomMap.Mark(wall.copy(y = it * .1f)) }
+        val marks = List(5) { CoverageMap.Mark(wall.copy(y = it * .1f)) }
         val tracker = CoverageTracker()
         assertEquals(0, survey.snapshot(marks)!!.partial)
         for ((i, x) in listOf(-.4f, 0f, .4f).withIndex()) {
@@ -145,7 +145,7 @@ class CoverageTest {
             assertEquals(1, plan.partial)
             assertEquals(if (i == 2) 1 else 0, plan.enough)
         }
-        val side = List(5) { RoomMap.Mark(Point(2f, it * .1f, 0f), Point(-1f, 0f, 0f)) }
+        val side = List(5) { CoverageMap.Mark(Point(2f, it * .1f, 0f), Point(-1f, 0f, 0f)) }
         assertEquals(1, survey.snapshot(marks + side)!!.partial)
         for ((i, z) in listOf(-.4f, 0f, .4f).withIndex()) {
             val lens = LensPose(eye.copy(z = z), Point(0f, 0f, 1f), pose(0f).up, Point(-1f, 0f, 0f))
@@ -155,7 +155,7 @@ class CoverageTest {
     }
 
     @Test fun binaryRoundTripKeepsPointOrderAndRejectsInvalidData() {
-        val map = RoomMap()
+        val map = CoverageMap()
         map.coverage.onPhotoKept(photo(0, 0f), null, map.marks)
         repeat(8) { map.apply(PatchChange(it.toLong(), wall.copy(x = it * .3f), Point(0f, 0f, 1f))) }
         val out = ByteArrayOutputStream()

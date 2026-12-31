@@ -5,7 +5,7 @@ import kotlin.math.*
 import org.junit.Assert.*
 import org.junit.Test
 
-class RoomFusionTest {
+class ScanFusionTest {
     private val k = CameraIntrinsicsData(160, 90, 120f, 120f, 80f, 45f)
     private val out = MeshSnapshot()
     private val patches = HashMap<Long, PatchChange>()
@@ -14,7 +14,7 @@ class RoomFusionTest {
     /** Straight ahead, with one error for the whole image as ARCore produces it, plus an optional box in front. */
     private fun frame(x: Float, wall: Float, error: Float = 0f, box: Float = 0f, half: Float = .3f) = DepthFrame().apply {
         resize(160, 90)
-        k = this@RoomFusionTest.k
+        k = this@ScanFusionTest.k
         pose = LensPose(Point(x, 0f, 0f), Point(1f, 0f, 0f), Point(0f, 1f, 0f), Point(0f, 0f, 1f))
         for (v in 0 until 90) for (u in 0 until 160) {
             val px = x + (u + .5f - 80) / 120 * box
@@ -25,7 +25,7 @@ class RoomFusionTest {
         }
     }
 
-    private fun RoomFusion.mesh(light: Float = 0f) = snapshot(out, 1f, { light }) { c ->
+    private fun ScanFusion.mesh(light: Float = 0f) = snapshot(out, 1f, { light }) { c ->
         if (c.point == null) patches.remove(c.key) else patches[c.key] = c
     }
 
@@ -37,7 +37,7 @@ class RoomFusionTest {
     private fun shown() = vertices().let { all -> List(out.triangles.limit()) { all[out.triangles[it]] } }
 
     @Test fun manyWrongDepthImagesAverageToOneClosedWall() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(120) { fusion.integrate(frame(random.nextFloat() * .6f - .3f, 2f, .15f * random.nextGaussian().toFloat())) }
         fusion.mesh()
         val points = shown()
@@ -53,7 +53,7 @@ class RoomFusionTest {
     }
 
     @Test fun objectStandsClearOfTheWallWithoutSurfaceInBetween() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(60) { fusion.integrate(frame(it * .01f - .3f, 2.5f, box = 1.5f)) }
         fusion.mesh()
         val points = shown()
@@ -65,7 +65,7 @@ class RoomFusionTest {
 
     /** The paused view leaves out what faces away, so every triangle has to face the free space. */
     @Test fun trianglesFaceTheCameraOnEverySideOfAnObject() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(60) { fusion.integrate(frame(it * .02f - .6f, 2.5f, box = 1.5f)) }
         fusion.mesh()
         val sides = IntArray(3)
@@ -84,7 +84,7 @@ class RoomFusionTest {
     }
 
     @Test fun measuredDepthPrevailsOverGuessedDepth() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(40) {
             fusion.integrate(frame(it * .01f - .2f, 2f, .1f).apply {
                 // Measured in the left half only, and not trusted in its lower part.
@@ -100,13 +100,13 @@ class RoomFusionTest {
     }
 
     @Test fun oneImageOrASmallFragmentShowsNothing() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         fusion.integrate(frame(0f, 2f))
         fusion.mesh()
         assertEquals(0, out.triangles.limit())
         assertTrue(patches.isEmpty())
         // Only a scrap of 20 cm has depth at all.
-        val scrap = RoomFusion()
+        val scrap = ScanFusion()
         repeat(30) { i ->
             scrap.integrate(frame(i * .01f, 0f, box = 1f, half = .1f))
         }
@@ -116,7 +116,7 @@ class RoomFusionTest {
     }
 
     @Test fun removedObjectLeavesTheMeshAndReportsItsPatches() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(12) { fusion.integrate(frame(it * .02f, 2.5f, box = 1.5f)) }
         fusion.mesh()
         assertTrue(patches.values.any { it.point!!.z > -1.7f })
@@ -130,7 +130,7 @@ class RoomFusionTest {
     }
 
     @Test fun lightRisesSlowlyAndStops() {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(12) { fusion.integrate(frame(it * .02f, 2f)) }
         fun now() = shown().map { it.rgb shr 8 and 255 }.average()
         fusion.mesh()

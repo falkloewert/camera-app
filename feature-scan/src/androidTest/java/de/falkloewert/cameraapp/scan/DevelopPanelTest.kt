@@ -54,7 +54,7 @@ class DevelopPanelTest {
     }
 
     @Test fun finishedRoomCanBeDevelopedAgainOnTheComputerOnly() {
-        val done = scan.copy(room = Uri.EMPTY)
+        val done = scan.copy(model = Uri.EMPTY)
         show(done, ReachableComputer(pc, "10.0.0.2", false, null, true))
         compose.onNodeWithText("Develop again").performClick()
         compose.onNodeWithText("replaces this one", substring = true).assertIsDisplayed()

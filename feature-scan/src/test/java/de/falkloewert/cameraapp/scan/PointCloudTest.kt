@@ -29,6 +29,15 @@ class PointCloudTest {
         assertEquals(points, PointCloudFile.read(later.byteInputStream(Charsets.ISO_8859_1)))
     }
 
+    @Test fun filesWithTheEarlierHeaderStillOpen() {
+        val points = listOf(Point(.3f, .9f, -2f, 0x112233))
+        val out = ByteArrayOutputStream()
+        PointCloudFile.write(out, points)
+        val legacy = String(out.toByteArray(), Charsets.ISO_8859_1)
+            .replace("comment 3D scan v1", "comment Room scan v1")
+        assertEquals(points, PointCloudFile.read(legacy.byteInputStream(Charsets.ISO_8859_1)))
+    }
+
     @Test fun yuvUsesCropAndInterleavedChroma() {
         val luma = ByteBuffer.wrap(byteArrayOf(16, 16, 82, 82, 0, 0, 16, 16, 82, 82))
         val chroma = byteArrayOf(-128, -128, 90, -16)

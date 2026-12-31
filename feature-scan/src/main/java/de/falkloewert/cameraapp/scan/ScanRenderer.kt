@@ -17,7 +17,7 @@ internal const val LIT_PATCHES = 200
 internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
 
 /** All AR and map operations run on the GL thread. The activity reads the result only after onPause. */
-internal class RoomRenderer(
+internal class ScanRenderer(
     private val session: Session,
     private val rotation: () -> Int,
     private val publish: (Guide) -> Unit,

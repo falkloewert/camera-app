@@ -133,7 +133,7 @@ internal fun ComputerRow(
 @Composable
 private fun scanState(entry: SavedScan, points: List<Point>?, run: DevelopRun?): String = when {
     run?.running == true && run.stamp == entry.stamp -> run.progressLabel()
-    entry.room != null -> stringResource(R.string.state_room)
+    entry.model != null -> stringResource(R.string.state_scan)
     entry.photos > 0 -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
     points == null -> stringResource(R.string.loading)
     else -> pluralStringResource(R.plurals.count, points.size, points.size)

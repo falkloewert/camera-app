@@ -1,6 +1,10 @@
-# Raumscan am eigenen Computer (`room-companion`, Issue #417)
+# 3D-Scan am eigenen Computer (`room-companion`, Issue #417)
 
 `room-companion` ist das lokale Begleitprogramm für den Modus „3D scan“ der Kamera-App (`:feature-scan`). Seit #445 wird nur noch hier entwickelt, nicht mehr am Handy. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
+
+Die Funktion heißt **3D-Scan** und funktioniert für Häuser, Bäume und andere Motive. Alte technische Namen (Binary `room-companion`, Pfade `/rooms/…`, Dateien `room.ply`/`room.json`, Rust-Crates `room-*`) bleiben aus Kompatibilitätsgründen.
+
+Der aktuelle Modus ist der **Szenen-Scan** („Scene“): Erfasst wird alles Sichtbare – Innenraum, Außenbereich, Baum. Ein **Objekt-Scan** („Object“) für ein einzelnes, umrundetes Objekt ist als eigener Modus geplant; bis dahin bleibt der sichtbare Name „3D scan“.
 
 ## Bauen (Linux / macOS / Windows)
 
@@ -20,7 +24,7 @@ Beide Binaries zusammen in einen Ordner legen (z. B. `~/.local/bin/`), dann find
 
 ## Qualitätsstufen (#434)
 
-Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `preset_args` (`rust/room-develop`), Messwerte in [raumscan.md](forschung/raumscan.md).
+Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `preset_args` (`rust/room-develop`), Messwerte in [3d-scan.md](forschung/3d-scan.md).
 
 | In der App | Name im Code | Dauer bei 300 Fotos (Falks PC) |
 |---|---|---|
@@ -29,7 +33,7 @@ Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `p
 | Maximum | `MAXIMUM` | rund 8 min |
 
 - Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür mindestens `version: 2`, erst dann bietet die App die Auswahl an.
-- Nach dem Training entfernt `room-develop` große, dichte Splats (> 20 cm, Deckkraft > 50 %), die kein ausgerichtetes Foto frei sieht (#444, Ergebnis im Lauf-Summary als `pruned=N` bzw. `pruned=skipped`). Wolken, die mindestens ein Foto frei sieht, bleiben; bereits entwickelte Räume müssen neu entwickelt werden.
+- Nach dem Training entfernt `room-develop` große, dichte Splats (> 20 cm, Deckkraft > 50 %), die kein ausgerichtetes Foto frei sieht (#444, Ergebnis im Lauf-Summary als `pruned=N` bzw. `pruned=skipped`). Wolken, die mindestens ein Foto frei sieht, bleiben; bereits entwickelte Scans müssen neu entwickelt werden.
 - Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
 - Nach 90 Minuten bricht ein Lauf ab.
 
@@ -43,7 +47,7 @@ Ab Version 4 kann das gekoppelte Handy im Qualitätsdialog vorhandene Stufen mit
 
 ## Warteschlange (#451)
 
-Ab Version 3 meldet sich das Handy mit `X-Queue: 1` beim Hochladen an. Ohne diesen Header bekommt es bei belegtem PC weiter 409. Nach dem Hochladen kann das Handy offline gehen. Der PC legt den Auftrag mit den Fotos ab und entwickelt in Eingangsreihenfolge. Nach einem Neustart beginnt der unterbrochene Lauf von vorn. Die übrigen behalten ihren Platz. Abbrechen geht im Browser oder am Handy. Die App fragt beim Öffnen über `GET /v1/jobs` nur die Aufträge ihrer Kopplung ab und holt fertige Räume ab. Sie bleiben bis zur Abholung verfügbar.
+Ab Version 3 meldet sich das Handy mit `X-Queue: 1` beim Hochladen an. Ohne diesen Header bekommt es bei belegtem PC weiter 409. Nach dem Hochladen kann das Handy offline gehen. Der PC legt den Auftrag mit den Fotos ab und entwickelt in Eingangsreihenfolge. Nach einem Neustart beginnt der unterbrochene Lauf von vorn. Die übrigen behalten ihren Platz. Abbrechen geht im Browser oder am Handy. Die App fragt beim Öffnen über `GET /v1/jobs` nur die Aufträge ihrer Kopplung ab und holt fertige Scans ab. Sie bleiben bis zur Abholung verfügbar.
 
 `GET /v1/estimates/<Fotozahl>` und `eta_seconds` im Status enthalten die Wartezeit. Grundlage sind bis zu fünf erfolgreiche Läufe derselben Stufe in den vorhandenen `room.json`. Fehlt sie, zählt die Zeit je Schritt der anderen Stufen. Ganz ohne erfolgreiche Läufe gibt es keine Zahl. Das Ausrichten hängt von der Zahl der Fotopaare ab. Ab der Trainingsmitte zählt das Tempo der letzten 14 Sekunden.
 
@@ -56,22 +60,22 @@ room-companion serve
 
 Danach am selben Computer **http://127.0.0.1:7421** öffnen und als Lesezeichen ablegen (#422):
 
-- **Pair phone** zeigt den QR-Code (5 Minuten gültig, einmal nutzbar). In der App **Room scan** auf **Pair computer** tippen und scannen. Beim Koppeln pinnt die App den SHA-256-Fingerprint des selbstsignierten TLS-Zertifikats, es gibt kein „Trust All“.
+- **Pair phone** zeigt den QR-Code (5 Minuten gültig, einmal nutzbar). In der App **3D scan** auf **Pair computer** tippen und scannen. Beim Koppeln pinnt die App den SHA-256-Fingerprint des selbstsignierten TLS-Zertifikats, es gibt kein „Trust All“. Der Link beginnt mit `scan3d://pair?…`; alte Links mit dem früheren Schema werden weiter angenommen.
 - **Remove** entkoppelt ein Handy. „Seen“ zeigt, wann es sich zuletzt gemeldet hat, seit das Programm läuft.
 - **Laufender Scan** ab dem ersten empfangenen Foto (#424): erst „Receiving photos“ mit Datenmenge, dann „Developing“ mit Schritt, Last und Temperatur.
 - **3D-Ansicht (#425):** Innen fliegt man mit W A S D dorthin, wohin man schaut, im Vollbild hängt die Maus wie im Spiel fest (Esc beendet). Das Sichtfeld ist innen 110° (bis #441 69°) und mit „Field of view“ oder Strg + Mausrad von 90° bis 120° einstellbar, gemessen an der längeren Seite des Fensters. Der Browser merkt es sich, „Reset view“ setzt es zurück, eine geteilte Datei bringt ihr eigenes mit. „Outside“ oder Taste V zeigt den Scan als Modell von außen, „Cut height“ oder Strg + Mausrad schneidet ihn oben auf. Das Mausrad geht auf den Punkt unter dem Mauszeiger zu. Das Panel rechts zeigt alle Knöpfe und Tasten.
-- **Ebenen (#428, #433)**, einzeln an und aus, auch mit den Tasten 1 bis 5: „Mesh“ ist die Oberfläche aus Tiefenkarten und Splats mit den Fotos darauf, „Splats“ die Gaussian Splats (hieß bis #433 „Room“). Sind beide an (so startet die Seite), hat das Mesh Vorrang und die Splats füllen seine Lücken, etwa Fensterglas. Der Übergang ist weich (#446): Das Mesh weicht auf den letzten 20 cm vor seinem Rand den Splats, und Splats davor verblassen, wenn sie ihm näher als 30 cm kommen, statt an ihm abgeschnitten zu werden. Allein und im GLB endet das Mesh hart. „Points“ sind die gemessenen Tiefenpunkte, „Photos“ zeigt jedes Foto dort, wo es entstand, mit dem Weg der Kamera. „Heatmap“ färbt nach verschiedenen Blickwinkeln (mindestens 8° auseinander, Verdecktes zählt nicht). Die reine Fotozahl sagt nichts über die Schärfe, siehe [Messung](forschung/raumscan.md).
+- **Ebenen (#428, #433)**, einzeln an und aus, auch mit den Tasten 1 bis 5: „Mesh“ ist die Oberfläche aus Tiefenkarten und Splats mit den Fotos darauf, „Splats“ die Gaussian Splats. Sind beide an (so startet die Seite), hat das Mesh Vorrang und die Splats füllen seine Lücken, etwa Fensterglas. Der Übergang ist weich (#446): Das Mesh weicht auf den letzten 20 cm vor seinem Rand den Splats, und Splats davor verblassen, wenn sie ihm näher als 30 cm kommen, statt an ihm abgeschnitten zu werden. Allein und im GLB endet das Mesh hart. „Points“ sind die gemessenen Tiefenpunkte, „Photos“ zeigt jedes Foto dort, wo es entstand, mit dem Weg der Kamera. „Heatmap“ färbt nach verschiedenen Blickwinkeln (mindestens 8° auseinander, Verdecktes zählt nicht). Die reine Fotozahl sagt nichts über die Schärfe, siehe [Messung](forschung/3d-scan.md).
 - **Export (#428):** „Picture“ (auch Taste P) speichert die Ansicht bis 4K ohne Panel. „3D page to share“ ist eine HTML-Datei von rund 18 MB (12 MB ohne Mesh), die ohne Programm und Internet aufgeht und mit der aktuellen Ansicht startet. Kleine Fotos sind nur drin, wenn „Photos“ gerade an ist. „Mesh“ ist eine GLB für Blender und die meisten 3D-Programme (25 bis 40 MB), „Splats“ die ungekürzte PLY, „Everything“ der ganze Ordner als ZIP, darin jede Ebene als eigene Datei. Alle liegen im selben Koordinatensystem.
-- **Scans:** Das Bild zeigt den aufgeschnittenen Raum von außen, ohne 3D-Raum das beste Foto. Klick öffnet die 3D-Ansicht. Das „i“ gibt dem Scan einen Namen, zeigt Größen, Dauer je Schritt, Last und Temperatur während des Laufs, bei Fehlern den Grund, und löscht den Scan.
+- **Scans:** Das Bild zeigt den aufgeschnittenen Scan von außen, ohne 3D-Ansicht das beste Foto. Klick öffnet die 3D-Ansicht. Das „i“ gibt dem Scan einen Namen, zeigt Größen, Dauer je Schritt, Last und Temperatur während des Laufs, bei Fehlern den Grund, und löscht den Scan.
 
 Ohne Browser: `room-companion pair` druckt QR-Code und Link im Terminal, `room-companion forget` entkoppelt alle Handys, `room-companion view <datei.ply>` zeigt eine einzelne Datei.
 
 ## Was auf dem Computer bleibt
 
-Fotos und 3D-Räume bleiben, bis man sie auf der Seite löscht (Falks Entscheidung, 2026-12-30). Das gilt auch für Läufe mit Fehler, nicht für abgebrochene. Löschen auf der Seite ändert nichts am Handy und umgekehrt.
+Fotos und 3D-Scans bleiben, bis man sie auf der Seite löscht (Falks Entscheidung, 2026-12-30). Das gilt auch für Läufe mit Fehler, nicht für abgebrochene. Löschen auf der Seite ändert nichts am Handy und umgekehrt.
 
 - Ablage: `~/.local/share/room-companion/rooms/<Zeitstempel>/` mit `capture/` (wie vom Handy: Fotos, `transforms.json` mit Aufnahmeort, Richtung und Objektivdaten je Foto, `points3d.ply` mit Tiefenpunkten, `depth.bin.gz` mit Tiefenkarten, sobald das Handy sie schickt, #431), `aligned/` (dieselben Positionen nachgerechnet, dazu die beim Ausrichten gefundenen Punkte, seit #428), `room.ply`, `mesh.bin` (gepackte Oberfläche, etwa 4 MB), `cover.png` und `room.json` (Name und alle Läufe mit Messwerten). Mit `--data-dir` oder `ROOM_COMPANION_DIR` liegt alles dort.
-- Der Betrachter bekommt eine gepackte Fassung, etwa 9 statt 59 MB. Sie entsteht bei jedem Öffnen neu (`scan.rs`). Innen rechnet er die Farben je Blickwinkel und lässt wie Brush alles weg, dessen Mitte außerhalb des Bildes liegt (gemessen an 4 Fotostellen: 25,8 statt 21,9 dB). Von außen gilt die Grundfarbe, Splats ohne ein einziges Foto fehlen, und Boden und Wände kommen aus den Tiefenpunkten: Lang gerechnete Räume haben sonst Wolken unter dem Boden, die den Schnitt verschieben.
+- Der Betrachter bekommt eine gepackte Fassung, etwa 9 statt 59 MB. Sie entsteht bei jedem Öffnen neu (`scan.rs`). Innen rechnet er die Farben je Blickwinkel und lässt wie Brush alles weg, dessen Mitte außerhalb des Bildes liegt (gemessen an 4 Fotostellen: 25,8 statt 21,9 dB). Von außen gilt die Grundfarbe, Splats ohne ein einziges Foto fehlen, und Boden und Wände kommen aus den Tiefenpunkten: Lang gerechnete Scans haben sonst Wolken unter dem Boden, die den Schnitt verschieben.
 - **Bleibt am Handy oder geht verloren:** Abdeckung je Punkt, Uhrzeit je Foto, der Weg zwischen den Fotos und aussortierte Fotos.
 - **Mesh (#433, `mesh.rs`):** Entsteht nach dem Entwickeln im Hintergrund, sonst beim ersten Öffnen, in einigen Sekunden auf dem Prozessor. Ablauf: Tiefenkarten des Handys auf die nachgerechneten Kamerapositionen schieben, je Foto eine weitere Tiefenkarte aus den fertigen Splats zeichnen (#437), Abstand je Bild an den aus Fotopaaren berechneten Punkten eichen, in einem 2,5-cm-Raster mitteln (rohe Tiefe des Handys zählt fünfzehnfach, die der Splats vierzigfach), Oberfläche herausziehen, je Quadrat 8 × 8 Farbpunkte. Feine Details liefern die drei besten Fotos, die Farbe ab etwa 8 cm Größe der Mittelwert aller Fotos, die die Stelle zeigen (#446). Sonst sieht man Linien, wo der Blick eines Fotos endet. Die Helligkeit der Fotos wird vorher aneinander angeglichen. Ohne `depth.bin.gz` (ältere App) entsteht es nur aus den Splats, mit etwas mehr Löchern. Schwach bleiben Glas, Ränder und die Farben kahler Wände.
 
@@ -89,7 +93,7 @@ Fotos und 3D-Räume bleiben, bis man sie auf der Seite löscht (Falks Entscheidu
 
 ## Schutz der Browser-Seite
 
-Sie lauscht nur auf `127.0.0.1` und hat bewusst keine Anmeldung, damit die Adresse fest bleibt. Fremde Webseiten sperrt sie über `Host`, `Origin` und `Sec-Fetch-Site` aus. **Grenze:** Jedes Programm und jeder andere Benutzer auf demselben Computer kann sie öffnen, also Räume sehen, löschen und Handys koppeln. Vor einer Veröffentlichung für geteilte Computer braucht sie eine Anmeldung.
+Sie lauscht nur auf `127.0.0.1` und hat bewusst keine Anmeldung, damit die Adresse fest bleibt. Fremde Webseiten sperrt sie über `Host`, `Origin` und `Sec-Fetch-Site` aus. **Grenze:** Jedes Programm und jeder andere Benutzer auf demselben Computer kann sie öffnen, also Scans sehen, löschen und Handys koppeln. Vor einer Veröffentlichung für geteilte Computer braucht sie eine Anmeldung.
 
 ## Autostart unter Linux (systemd-User-Unit)
 
@@ -97,7 +101,7 @@ Datei `~/.config/systemd/user/room-companion.service`:
 
 ```ini
 [Unit]
-Description=Room scan companion server
+Description=3D scan companion server
 After=network-online.target
 
 [Service]

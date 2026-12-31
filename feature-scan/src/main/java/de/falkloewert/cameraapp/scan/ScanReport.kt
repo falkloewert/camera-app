@@ -15,10 +15,10 @@ internal class ScanReport {
     var firstPhotoMs = -1L
     var surfaceLitMs = -1L
 
-    fun sample(type: RoomMap.Sample) {
+    fun sample(type: CoverageMap.Sample) {
         when (type) {
-            RoomMap.Sample.PAN -> pans++
-            RoomMap.Sample.STEP -> steps++
+            CoverageMap.Sample.PAN -> pans++
+            CoverageMap.Sample.STEP -> steps++
             else -> Unit
         }
     }

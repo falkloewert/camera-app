@@ -66,7 +66,7 @@ internal data class CoveragePhoto(
 )
 
 internal object CoverageModel {
-    fun sees(photo: CoveragePhoto, mark: RoomMap.Mark): Boolean {
+    fun sees(photo: CoveragePhoto, mark: CoverageMap.Mark): Boolean {
         val d = photo.depth ?: return false
         val p = mark.point
         val pose = photo.pose
@@ -101,7 +101,7 @@ internal object CoverageModel {
 
     private const val MAGIC = 0x52435601 // RCV, version 1
 
-    fun writeCoverageBin(out: OutputStream, marks: Collection<RoomMap.Mark>) {
+    fun writeCoverageBin(out: OutputStream, marks: Collection<CoverageMap.Mark>) {
         java.io.DataOutputStream(out).apply {
             writeInt(MAGIC)
             writeInt(marks.size)
@@ -137,7 +137,7 @@ internal class Visibility {
 internal class CoverageTracker {
     private val slots = arrayOfNulls<CoveragePhoto>(MAX_CAPTURE_FRAMES)
     private val indices = mutableMapOf<Int, Int>()
-    private val witnesses = Array(MAX_CAPTURE_FRAMES) { ArrayList<RoomMap.Mark>() }
+    private val witnesses = Array(MAX_CAPTURE_FRAMES) { ArrayList<CoverageMap.Mark>() }
     private var indexDirty = true
     val photos get() = slots.filterNotNull()
     val count get() = indices.size
@@ -149,7 +149,7 @@ internal class CoverageTracker {
     }
 
     /** Also for a mark that moved. */
-    fun onPointAdded(mark: RoomMap.Mark) {
+    fun onPointAdded(mark: CoverageMap.Mark) {
         for (i in slots.indices) {
             val photo = slots[i]
             mark.visibility.slots.set(i, photo != null && CoverageModel.sees(photo, mark))
@@ -158,7 +158,7 @@ internal class CoverageTracker {
         indexDirty = true
     }
 
-    fun onPhotoKept(photo: CoveragePhoto, evictedId: Int?, marks: Collection<RoomMap.Mark>) {
+    fun onPhotoKept(photo: CoveragePhoto, evictedId: Int?, marks: Collection<CoverageMap.Mark>) {
         val i = if (evictedId == null) slots.indexOf(null) else checkNotNull(indices.remove(evictedId))
         slots[i] = photo
         indices[photo.id] = i
@@ -172,7 +172,7 @@ internal class CoverageTracker {
         revision++
     }
 
-    fun canEvict(id: Int, marks: Collection<RoomMap.Mark>): Boolean {
+    fun canEvict(id: Int, marks: Collection<CoverageMap.Mark>): Boolean {
         val slot = indices[id] ?: return false
         // Only a member of the current witness can possibly break coverage.
         // Rebuild once for all candidates.
@@ -194,7 +194,7 @@ internal class CoverageTracker {
 
     // Exact triangle search: join rays separated by >= 8 degrees. Greedily picking three
     // can miss a valid triple or demote a completed wall when another photo is added.
-    private fun findTriple(mark: RoomMap.Mark, exclude: Int = -1): Boolean {
+    private fun findTriple(mark: CoverageMap.Mark, exclude: Int = -1): Boolean {
         val v = mark.visibility
         if (exclude < 0) v.witness.fill(-1)
         if (v.slots.cardinality() < 3) return false
@@ -236,7 +236,7 @@ internal class CoverageTracker {
  * Level of the frontmost patch in the middle of the picture, or null without one. Patches are up to 16 cm apart, so close
  * walls need a wider search. The live depth image is too noisy to choose by distance. [view] looks along -Z.
  */
-internal fun centerLevel(marks: Collection<RoomMap.Mark>, view: FloatArray): CoverageLevel? {
+internal fun centerLevel(marks: Collection<CoverageMap.Mark>, view: FloatArray): CoverageLevel? {
     var front = Float.MAX_VALUE
     var level: CoverageLevel? = null
     var best = Float.MAX_VALUE

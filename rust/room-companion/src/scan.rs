@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::Path;
 use std::thread;
 
-/// Smaller angles between two photos do not help the 3D room, see `docs/forschung/raumscan.md`.
+/// Smaller angles between two photos do not help the 3D scan, see `docs/forschung/3d-scan.md`.
 const VIEWPOINT_DEGREES: f32 = 8.0;
 /// Photos beyond this many viewpoints change nothing visible.
 const MOST_VIEWPOINTS: usize = 4;
@@ -209,7 +209,10 @@ impl Splats {
     pub fn read(path: &Path) -> Result<Self, String> {
         let ply = Ply::read(path)?;
         let mut start = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0];
-        let line = ply.comments.iter().find(|c| c.contains("Room scan start"));
+        let line = ply
+            .comments
+            .iter()
+            .find(|c| c.contains("3D scan start") || c.contains("Room scan start"));
         if let Some(line) = line {
             for (slot, word) in start.iter_mut().zip(line.split_whitespace().skip(4)) {
                 *slot = word.parse().unwrap_or(*slot);
@@ -551,7 +554,7 @@ pub(crate) mod tests {
             "rot_3", "f_dc_0", "f_dc_1", "f_dc_2",
         ];
         let mut out = format!(
-            "ply\nformat binary_little_endian 1.0\ncomment Room scan start 1 2 3 0 0 -1\nelement vertex {}\n{}end_header\n",
+            "ply\nformat binary_little_endian 1.0\ncomment 3D scan start 1 2 3 0 0 -1\nelement vertex {}\n{}end_header\n",
             places.len(),
             names.map(|n| format!("property float {n}\n")).concat()
         )

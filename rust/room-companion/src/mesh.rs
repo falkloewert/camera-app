@@ -35,7 +35,7 @@ const ENOUGH_WEIGHT: f32 = 5.0;
 const CLOSE: usize = 3;
 /// Passes that take the ripples out of the surface.
 const SMOOTHING: usize = 8;
-/// Raw depth is noticeably more exact than the smoothed one, see `docs/forschung/raumscan.md`.
+/// Raw depth is noticeably more exact than the smoothed one, see `docs/forschung/3d-scan.md`.
 const RAW_WEIGHT: f32 = 15.0;
 /// The splats know distances better than the phone, and also where it measured nothing: on bare walls and shiny things.
 const SPLAT_WEIGHT: f32 = 40.0;

@@ -189,7 +189,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     }
 
     suspend fun splats(entry: SavedScan): Result<SplatCloud>? {
-        val uri = entry.room ?: return null
+        val uri = entry.model ?: return null
         return withContext(Dispatchers.IO) { runCatching { store.open(uri).use(SplatCloud::read) } }
     }
 

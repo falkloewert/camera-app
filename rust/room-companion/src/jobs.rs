@@ -771,7 +771,7 @@ fn spawn_standby_inhibitor(seconds: u64) -> Option<Child> {
             .args([
                 "--what=idle:sleep",
                 "--mode=block",
-                "--why=Developing 3D room scan",
+                "--why=Developing 3D scan",
                 "sleep",
                 &seconds.to_string(),
             ])

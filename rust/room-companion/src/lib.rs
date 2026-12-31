@@ -200,7 +200,7 @@ echo '{"stage":1,"step":0,"splats":0}'
 sleep 0.15
 echo '{"stage":3,"step":2250,"splats":12345}'
 sleep 0.15
-printf 'ply\nformat binary_little_endian 1.0\ncomment Vertical axis: 0 1 0\ncomment Room scan start 0 0 0 0 0 -1\nend_header\nFAKEPLY' > "$OUT"
+printf 'ply\nformat binary_little_endian 1.0\ncomment Vertical axis: 0 1 0\ncomment 3D scan start 0 0 0 0 0 -1\nend_header\nFAKEPLY' > "$OUT"
 echo '{"done":true,"splats":12345,"summary":"ok"}'
 "#,
         );
@@ -938,6 +938,7 @@ cp sample.ply "$3""#,
         assert_eq!(status, 200);
         let pair: serde_json::Value = serde_json::from_str(&body).unwrap();
         let uri = pair["uri"].as_str().unwrap();
+        assert!(uri.starts_with("scan3d://pair?"));
         assert!(uri.contains(&format!("&port={}&", phones.local_addr.port())));
         assert!(uri.contains(&phones.cert_fingerprint_hex));
         assert!(pair["qr"].as_str().unwrap().contains("<svg"));

@@ -39,8 +39,11 @@ internal data class PairingUri(
     companion object {
         fun parse(raw: String): PairingUri? {
             val trimmed = raw.trim()
-            if (!trimmed.startsWith("roomscan://pair?")) return null
-            val query = trimmed.substringAfter("roomscan://pair?")
+            val query = when {
+                trimmed.startsWith("scan3d://pair?") -> trimmed.substringAfter("scan3d://pair?")
+                trimmed.startsWith("roomscan://pair?") -> trimmed.substringAfter("roomscan://pair?")
+                else -> return null
+            }
             val params = HashMap<String, String>()
             for (part in query.split('&')) {
                 val eq = part.indexOf('=')

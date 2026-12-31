@@ -5,7 +5,7 @@ import java.security.MessageDigest
 
 /** Only the app's own scoped storage, staged by scripts/import-scans. No shared download folder or network. */
 internal object ScanImport {
-    private const val STAMP = """Room-\d{8}-\d{6}-\d{3}"""
+    private const val STAMP = """(?:Scan|Room)-\d{8}-\d{6}-\d{3}"""
     private val raw = Regex("""captures/$STAMP/(images/frame_\d+\.jpg|meta\.json|transforms\.json|coverage\.bin|depth\.bin\.gz|points3d\.ply)""")
     private val result = Regex("""scans/$STAMP(-3d(-(FULL|MEDIUM|MAXIMUM))?)?\.ply""")
     private val batch = Regex("""[a-f0-9]{64}\.ready""")

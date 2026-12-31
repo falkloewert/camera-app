@@ -33,13 +33,13 @@ class SplatRendererTest {
         floatArrayOf(x, 0f, z, ln(size[0]), ln(size[1]), ln(size[2]), 0f, 1f, 0f, 0f, 0f) +
             rgb.map { (it - .5f) / .2820948f } + floatArrayOf(0f, 0f, slope, 0f, 0f, 0f, 0f, 0f, 0f)
 
-    private fun <T> offscreen(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
+    private fun <T> offscreen(width: Int, height: Int, cloud: SplatCloud, start: ScanPose, block: SplatRenderer.(draw: (ScanPose) -> IntArray) -> T): T {
         return withGl(width, height) {
             renderSplats(width, height, cloud, start, block)
         }
     }
 
-    private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
+    private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: ScanPose, block: SplatRenderer.(draw: (ScanPose) -> IntArray) -> T): T {
         val sorted = Semaphore(0)
         val renderer = SplatRenderer(cloud, start) { sorted.release() }
         try {
@@ -74,7 +74,7 @@ class SplatRendererTest {
             splat(0f, -3f, flat, listOf(0f, .4f, 1f)),
             splat(3f, -3f, flat, listOf(.5f, .5f, .5f), slope = .5f),
         ).inputStream())
-        val front = RoomPose(Point(0f, 0f, 0f), 0f, 0f)
+        val front = ScanPose(Point(0f, 0f, 0f), 0f, 0f)
         offscreen(size, size, cloud, front) { draw ->
             fun IntArray.at(x: Int, y: Int) = this[(size / 2 + y) * size + size / 2 + x]
             val picture = draw(front)
@@ -105,7 +105,7 @@ class SplatRendererTest {
         val frames = arguments.getString("frames")?.toInt() ?: 40
         val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
         val before = System.nanoTime()
-        val cloud = File(files, "room.ply").inputStream().use(SplatCloud::read)
+        val cloud = File(files, "scan.ply").inputStream().use(SplatCloud::read)
         Log.i("SplatRendererTest", "read ${cloud.count} splats in ${(System.nanoTime() - before) / 1_000_000} ms")
         val start = cloud.entrance
         val width = 900

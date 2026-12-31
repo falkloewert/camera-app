@@ -83,7 +83,7 @@ class DevelopService : Service() {
             finish(DevelopRun.State.FAILED, null)
             return START_NOT_STICKY
         }
-        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roomscan:develop")
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scan3d:develop")
             .acquire(TimeUnit.HOURS.toMillis(3))
         thread(name = "develop") {
             workRemote(next, host, intent.getBooleanExtra("queue", false), intent.getBooleanExtra("download", false))
@@ -111,7 +111,7 @@ class DevelopService : Service() {
 
             if (stored) {
                 updateProgress(ComputerStage.DOWNLOADING, 0, 0)
-                val output = File(work, "room.ply")
+                val output = File(work, "scan.ply")
                 CompanionClient.downloadResult(pc, host, first.stamp, output, first.preset, CompanionClient.captureProof(captureDir))
                 FileInputStream(output).use(SplatCloud::read)
                 store.saveSplats(first.stamp, output, first.preset)
@@ -166,7 +166,7 @@ class DevelopService : Service() {
             }
 
             updateProgress(ComputerStage.DOWNLOADING, status.step, status.splats, status.totalSteps)
-            val output = File(work, "room.ply")
+            val output = File(work, "scan.ply")
             CompanionClient.downloadResult(pc, host, first.stamp, output)
 
             // Verify PLY before replacing any existing room on this phone.
@@ -237,7 +237,7 @@ class DevelopService : Service() {
     }
 
     private fun builder(title: String) = Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_room)
+        .setSmallIcon(R.drawable.ic_scan)
         .setContentTitle(title)
         .setContentIntent(PendingIntent.getActivity(
             this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE,

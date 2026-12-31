@@ -51,6 +51,6 @@ private fun selectHighResCameraConfig(active: Session) {
             active.cameraConfig = best
             if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) active.cameraConfig = original
         }
-            .onFailure { Log.w("RoomScan", "Could not apply high-res camera config", it) }
+            .onFailure { Log.w("Scan3D", "Could not apply high-res camera config", it) }
     }
 }

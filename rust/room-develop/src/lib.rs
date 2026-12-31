@@ -19,7 +19,7 @@ pub const PREPARING: u32 = 2;
 pub const TRAINING: u32 = 3;
 pub const SAVING: u32 = 4;
 
-/// Single source of truth for the Brush presets. Measured in `docs/forschung/raumscan.md`. The phone's viewer opens one million splats at most.
+/// Single source of truth for the Brush presets. Measured in `docs/forschung/3d-scan.md`. The phone's viewer opens one million splats at most.
 pub fn preset_args(name: &str) -> Result<Vec<String>, String> {
     let specific = match name {
         "FULL" => {
@@ -202,7 +202,7 @@ fn publish(
         if line.starts_with("comment Vertical axis") {
             let values: Vec<String> = view.iter().map(|v| format!("{v:.5}")).collect();
             writeln!(out, "comment Vertical axis: 0 1 0")?;
-            writeln!(out, "comment Room scan start {}", values.join(" "))?;
+            writeln!(out, "comment 3D scan start {}", values.join(" "))?;
         } else if let Some(ref p) = plan
             && line.starts_with("element vertex ")
         {
@@ -299,9 +299,8 @@ mod tests {
         let out_header = String::from_utf8_lossy(&out[..split]);
         assert!(out_header.contains("comment Vertical axis: 0 1 0"));
         assert!(
-            out_header.contains(
-                "comment Room scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000"
-            )
+            out_header
+                .contains("comment 3D scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000")
         );
         assert!(out_header.contains("element vertex 1"));
         assert_eq!(&out[split + marker.len()..], kept_row.as_slice());

@@ -115,7 +115,7 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
     }
 
     /** Only one JPEG may be pending. Commit its visibility after the write succeeds. */
-    fun complete(decision: CaptureDecision.Keep, depth: MiniDepth?, written: Boolean, map: RoomMap): Boolean {
+    fun complete(decision: CaptureDecision.Keep, depth: MiniDepth?, written: Boolean, map: CoverageMap): Boolean {
         val frame = decision.frame
         val old = decision.evicted
         // New marks may have appeared while encoding.

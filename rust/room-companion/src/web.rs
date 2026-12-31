@@ -126,10 +126,13 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
             segments = vec!["rooms", stamp, preset, file]
         }
     }
+    if let ["room", stamp] = parts.as_slice() {
+        segments = vec!["scan", stamp];
+    }
     match (req.method.as_str(), segments.as_slice()) {
         ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
         ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
-        ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
+        ("GET", ["scan", stamp]) if jobs.rooms().ply(stamp).is_some() => {
             let Some(preset) = jobs.rooms().best(stamp) else {
                 return send_error(out, "404 Not Found", "unknown scan");
             };
@@ -188,14 +191,14 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         ("DELETE", ["api", "rooms", stamp, "variants", preset]) => {
             match jobs.delete_variant(stamp, preset) {
                 Ok(_) => send_json(out, &json!({"ok":true})),
-                Err(JobError::Busy) => send_error(out, "409 Conflict", "Room is developing"),
+                Err(JobError::Busy) => send_error(out, "409 Conflict", "Scan is developing"),
                 Err(_) => send_error(out, "404 Not Found", "Cannot delete this quality"),
             }
         }
         ("GET", ["api", "state"]) => send_json(out, &state(ctx)),
         ("GET", ["api", "rooms", stamp]) => match jobs.rooms().get(stamp) {
             Some(room) => send_json(out, &room),
-            None => send_error(out, "404 Not Found", "room not found"),
+            None => send_error(out, "404 Not Found", "scan not found"),
         },
         ("PUT", ["api", "rooms", stamp, "name"]) => {
             let length = req.headers.get("content-length");
@@ -212,9 +215,9 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         }
         ("DELETE", ["api", "rooms", stamp]) => match jobs.delete_room(stamp) {
             Ok(()) => send_json(out, &json!({ "ok": true })),
-            Err(JobError::Busy) => send_error(out, "409 Conflict", "room is developing"),
+            Err(JobError::Busy) => send_error(out, "409 Conflict", "scan is developing"),
             Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
-            Err(_) => send_error(out, "404 Not Found", "room not found"),
+            Err(_) => send_error(out, "404 Not Found", "scan not found"),
         },
         ("POST", ["api", "jobs", stamp, "cancel"]) => match jobs.cancel_scan(stamp) {
             Ok(status) => send_json(out, &json!(status)),

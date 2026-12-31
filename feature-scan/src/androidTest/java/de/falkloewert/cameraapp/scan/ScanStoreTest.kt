@@ -16,10 +16,10 @@ class ScanStoreTest {
         try {
             val found = ScanStore(context.filesDir).list().single { it.stamp == scan.stamp }
             assertEquals(wall, store.load(checkNotNull(found.cloud)))
-            assertNull(found.room)
+            assertNull(found.model)
             assertNull(store.loadCoverage(scan.stamp, wall.size))
             val folder = store.photos(scan.stamp).apply { mkdirs() }
-            val marks = wall.map { RoomMap.Mark(it) }
+            val marks = wall.map { CoverageMap.Mark(it) }
             marks.first().visibility.slots.set(0)
             folder.resolve("coverage.bin").outputStream().use { CoverageModel.writeCoverageBin(it, marks) }
             val reopened = ScanStore(context.filesDir)
@@ -40,21 +40,21 @@ class ScanStoreTest {
         val photos = store.photos(stamp).apply { resolve("images").mkdirs() }
         photos.resolve("transforms.json").writeText("{}")
         photos.resolve("images/frame_0000.jpg").writeText("x")
-        val file = java.io.File(context.cacheDir, "room.ply")
+        val file = java.io.File(context.cacheDir, "scan.ply")
         try {
             // Photos alone are listed, so nothing can lie around unseen.
             assertEquals(SavedScan(stamp, photos = 1), store.find(stamp))
             store.save(listOf(Point(0f, 0f, 0f)), stamp)
             store.saveSplats(stamp, file.apply { writeText("preview") })
             store.saveSplats(stamp, file.apply { writeText("again") })
-            assertEquals("again", store.open(checkNotNull(store.find(stamp)?.room)).reader().readText())
+            assertEquals("again", store.open(checkNotNull(store.find(stamp)?.model)).reader().readText())
             store.saveSplats(stamp, file.apply { writeText("full") })
             val scan = checkNotNull(store.find(stamp))
             assertNull(scan.quality)
-            assertEquals("full", store.open(checkNotNull(scan.room)).reader().readText())
+            assertEquals("full", store.open(checkNotNull(scan.model)).reader().readText())
             store.saveSplats(stamp, file, Preset.MEDIUM)
             assertEquals(Preset.MEDIUM, store.find(stamp)?.quality)
-            assertEquals(1, context.filesDir.resolve("scans").list().orEmpty().count { it.startsWith("Room-$stamp-3d") })
+            assertEquals(1, context.filesDir.resolve("scans").list().orEmpty().count { it.startsWith("Scan-$stamp-3d") })
         } finally {
             file.delete()
             store.delete(checkNotNull(store.find(stamp)))
@@ -86,7 +86,7 @@ class ScanStoreTest {
     @Test fun addRoomWhenRequested() {
         val stamp = InstrumentationRegistry.getArguments().getString("room") ?: return
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = java.io.File(context.filesDir, "room.ply")
+        val file = java.io.File(context.filesDir, "scan.ply")
         ScanStore(context.filesDir).saveSplats(stamp, file)
         file.delete()
     }
