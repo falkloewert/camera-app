@@ -135,6 +135,14 @@ Die ersten beiden liefen schon mit der letzten Fassung, die schnelle mit einer f
 - **Tempo messen:** `am start … --ez auto true --ei ms 4000`, Ergebnis im Log unter `Sweep`. Ohne Kamera: `--es replay <ordner>` mit aufrechten Bildern.
 - **Tests:** `SweepMotionTest` (Bewegung, Rauschen, Zittern, Schleifen). **Künstliches Zimmer:** `scripts/sweep-trial/synth.rs`. **Drehung gegen Schwerkraft:** `scripts/sweep-trial/lean.py`.
 
+## Stand 2026-12-31: Galerie, Vergleich und Vollauflösung
+
+- **Galerie in der Test-App:** `Sweep test` hat unten links „GALLERY“. Sie zeigt die 16 Aufnahmen vom 27.12. (neueste oben, #01–#16 chronologisch) mit Vorschau, Zeit und Fotozahl, öffnet sie groß mit Zoomen und Verschieben. Die fehlenden Endbilder von #01 und #05 wurden aus den Fotos gerechnet und in den App-Speicher übernommen.
+- **Falks Entscheidung zu den Außenkanten (31.12.):** Bei normalen Fotos nichts ändern – Original mit harter, freier Kante; kein weicher Rand, keine Kontur, kein Zuschnitt. Zuschneiden kann man später selbst; höchstens ein eigener Bearbeitungsmodus wäre denkbar, vorerst weglassen.
+- **Vergleich der Glättung an Aufnahme #02:** Varianten: Nähte schmal/breit überblenden, entlang der Richtung weichzeichnen, Nachbarfotos überblenden ohne Fluss, mit optischem Fluss. „Nachbarfotos überblenden“ ist der beste Kompromiss; Fluss erzeugt an Ästen Wellen, Richtungs-Weichzeichnen kostet Schärfe.
+- **Aufnahme #02 (Hecke) zählt nicht als Maßstab:** Falk hat sie schnell und ohne Mühe gemacht; er nimmt morgen eine bessere Aufnahme auf und vergleicht dann die Glättungsvarianten.
+- **Vollauflösung aus den 8-MP-Fotos:** In der Test-App in der Galerie je Aufnahme „Full res“: rechnet das Endbild aus den gespeicherten Fotos + `way.csv`/`frames.csv` neu, speichert `result-full.jpg` neben `result.jpg` (Deckel 20 MP / 8000 px Kante, für #02 8000×2175 statt 5087×1480) und zeigt es danach an; Galerie nimmt es als Vorschau.
+
 ## Literatur
 
 Gelesen haben wir davon nur Zusammenfassungen und Auszüge.
