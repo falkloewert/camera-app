@@ -6,6 +6,10 @@ private const val MASK_SCALE = 4
 /** Camera brightness where nothing is measured or photographed yet. */
 internal const val DARK = .28f
 
+/** The first answer to the shutter has to be seen on a camera picture that is not dark yet. Later drafts step back. */
+private const val DRAFT_ALONE = .3f
+private const val DRAFT_BESIDE = .1f
+
 /** The room comes from the full-resolution camera. The measured surface controls how much light gets through. */
 internal class LiveMesh {
     private val surface = glProgram("""
@@ -33,6 +37,7 @@ internal class LiveMesh {
         layout(location=1) in vec2 light;
         uniform mat4 vp;
         uniform float progress;
+        uniform float draft;
         out float alpha;
         void main() {
             gl_Position = vp * vec4(position, 1.);
@@ -40,6 +45,7 @@ internal class LiveMesh {
             // Clearest while more photos are needed, bright for a moment when light arrives, calm when done.
             float ink = level < .5 ? mix(.08, .13, level * 2.) : mix(.13, .06, level * 2. - 1.);
             ink += .7 * max(0., light.y - light.x);
+            if (draft > 0.) ink = draft;
             // Far away the lines move together.
             alpha = min(.85, ink) * clamp(2.2 / gl_Position.w, .35, 1.);
         }
@@ -93,7 +99,7 @@ internal class LiveMesh {
             frag = vec4(vec3(1., .91, .36) * cover, mix(gain, 1., light.g) * (1. - cover));
         }
     """)
-    private val buffers = IntArray(3).also { glGenBuffers(3, it, 0) }
+    private val buffers = IntArray(4).also { glGenBuffers(4, it, 0) }
     private val masks = IntArray(2) { newTexture() }
     private val targets = IntArray(2).also { glGenFramebuffers(2, it, 0) }
     private val barrier = IntArray(1).also { glGenRenderbuffers(1, it, 0) }[0]
@@ -101,12 +107,16 @@ internal class LiveMesh {
     private val surfaceProgress = glGetUniformLocation(surface, "progress")
     private val wireVp = glGetUniformLocation(wire, "vp")
     private val wireProgress = glGetUniformLocation(wire, "progress")
+    private val wireDraft = glGetUniformLocation(wire, "draft")
     private val blurStride = glGetUniformLocation(blur, "stride")
     private val background = glGetUniformLocation(reveal, "background")
     private val gapsShown = glGetUniformLocation(reveal, "gaps")
     private var triangles = 0
     private var lines = 0
+    private var drafts = 0
     private var uploaded = 0f
+    private var draftInk = DRAFT_ALONE
+    private var drawn = 0f
     private var width = 0
     private var height = 0
     private var maskWidth = 0
@@ -152,10 +162,13 @@ internal class LiveMesh {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.triangles.remaining() * 4, mesh.triangles, GL_DYNAMIC_DRAW)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[2])
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.lines.remaining() * 4, mesh.lines, GL_DYNAMIC_DRAW)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[3])
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.drafts.remaining() * 4, mesh.drafts, GL_DYNAMIC_DRAW)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
         triangles = mesh.triangles.remaining()
         lines = mesh.lines.remaining()
+        drafts = mesh.drafts.remaining()
         uploaded = seconds
     }
 
@@ -167,6 +180,9 @@ internal class LiveMesh {
     /** [dark] is the camera's brightness where photos are missing, [gaps] how strongly such places are tinted, 0 to 1. */
     fun draw(vp: FloatArray, seconds: Float, dark: Float = DARK, gaps: Float = 0f) {
         val progress = ((seconds - uploaded) / .25f).coerceIn(0f, 1f)
+        val step = (seconds - drawn).coerceIn(0f, .05f) * .4f
+        draftInk += ((if (triangles > 0) DRAFT_BESIDE else DRAFT_ALONE) - draftInk).coerceIn(-step, step)
+        drawn = seconds
         // Unlit surfaces count as well: an unphotographed chair keeps the finished wall behind it dark.
         glBindFramebuffer(GL_FRAMEBUFFER, targets[0])
         glViewport(0, 0, maskWidth, maskHeight)
@@ -208,7 +224,7 @@ internal class LiveMesh {
         glUniform1f(gapsShown, gaps)
         glDrawArrays(GL_TRIANGLES, 0, 3)
 
-        if (lines > 0) {
+        if (lines > 0 || drafts > 0) {
             // The surface itself hides the lines behind it.
             attributes(true)
             glEnable(GL_DEPTH_TEST)
@@ -217,7 +233,7 @@ internal class LiveMesh {
             glEnable(GL_POLYGON_OFFSET_FILL)
             glPolygonOffset(2f, 4f)
             glUseProgram(surface)
-            drawSurface()
+            if (triangles > 0) drawSurface()
             glDisable(GL_POLYGON_OFFSET_FILL)
             glColorMask(true, true, true, true)
             glDepthMask(false)
@@ -227,7 +243,11 @@ internal class LiveMesh {
             glUniform1f(wireProgress, progress)
             glLineWidth(2f)
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[2])
+            glUniform1f(wireDraft, 0f)
             glDrawElements(GL_LINES, lines, GL_UNSIGNED_INT, 0)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[3])
+            glUniform1f(wireDraft, draftInk)
+            glDrawElements(GL_LINES, drafts, GL_UNSIGNED_INT, 0)
             glDepthMask(true)
             attributes(false)
         }

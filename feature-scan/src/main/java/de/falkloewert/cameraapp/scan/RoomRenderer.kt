@@ -97,6 +97,7 @@ internal class RoomRenderer(
             return@guarded
         }
         if (capture.collect()) {
+            if (report.firstPhotoMs < 0) report.firstPhotoMs = elapsedMs()
             relight()
             nextUpdate = 0 // Show the photo at once.
         }
@@ -132,6 +133,7 @@ internal class RoomRenderer(
         report.points(map.marks.size, elapsedMs())
         val snapshot = fusion.take() ?: return
         mesh.upload(snapshot, seconds)
+        if (report.firstDraftMs < 0 && snapshot.drafts.hasRemaining()) report.firstDraftMs = elapsedMs()
         fusion.recycle(snapshot)
     }
 

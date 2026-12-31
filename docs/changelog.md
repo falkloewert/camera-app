@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-31 (3D scan: Netz schon ab dem ersten Tiefenbild, #461)** Bisher erschien eine Stelle erst nach 3 bis 12 Tiefenbildern. Jetzt liegt sofort ein vorläufiges Netz aus Linien über dem Bild und wird zur festen Fläche, sobald genug Messungen da sind. Es zählt nicht zur Abdeckung und ändert das bestätigte Netz nicht.
 - **2026-12-30 (3D scan in der Kamera-App, #445)** Neuer Modus „3D scan“ rechts neben „Pano & 360°“, fertige und wartende Scans im Galerie-Reiter „Scans“. Entwickelt wird nur noch am Computer: lokales Entwickeln, „Quick preview“ und die Rust-Bibliothek im APK sind weg, ohne Computer wartet ein Scan. Scans liegen jetzt privat in der App statt in Downloads. `scripts/import-scans` übernimmt sie mit Prüfsummen aus der alten App „Room scan“. `:scan-prototype` heißt `:feature-scan`, `--room-scan` in `scripts/testapp` entfällt. Kamera-Übergabe an ARCore am Pixel 20-mal hin und zurück geprüft.
 - **2026-12-30 (Raumscan am PC: weicher Übergang zwischen Mesh und Splats, #446)** Harte Linien hatten drei Ursachen: den Rand des Mesh, Splats, die knapp vor dem Mesh abgeschnitten wurden, und Farbsprünge zwischen Fotos. Alle drei gehen jetzt weich ineinander über.
 - **2026-12-30 (Raumscan: drei Qualitätsstufen am PC, #434)** „Develop“ fragt am Handy nach Light, Medium oder Maximum (rund 1, 3 oder 8 Minuten bei 300 Fotos), sobald der PC bereit ist. „Develop again“ rechnet einen fertigen Raum in einer anderen Stufe neu, der alte bleibt bis dahin. Der Betrachter am Handy öffnet dafür Räume mit 1 Mio. Splats.

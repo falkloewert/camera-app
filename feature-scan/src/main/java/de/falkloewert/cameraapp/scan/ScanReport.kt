@@ -12,6 +12,8 @@ internal class ScanReport {
     var pans = 0
     var steps = 0
     var firstPointMs = -1L
+    var firstDraftMs = -1L
+    var firstPhotoMs = -1L
 
     fun sample(type: RoomMap.Sample) {
         when (type) {
@@ -26,7 +28,7 @@ internal class ScanReport {
     }
 
     fun summary(reason: String, elapsed: Long, count: Int, survey: Survey) = listOf(
-        "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
+        "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs firstDraftMs=$firstDraftMs firstPhotoMs=$firstPhotoMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
         "maxSeen=${survey.maxSeen} maxMeasured=${survey.maxMeasured}",
         "tracked=$tracked untracked=$untracked noDepth=$missingDepth repeatedDepth=$repeatedDepth stationary=$stationary",
         "panSamples=$pans stepSamples=$steps",
